@@ -1,0 +1,142 @@
+﻿using System.Windows;
+using System.Windows.Threading;
+using Clicky.Infrastructure;
+using Clicky.Models;
+using Clicky.Services;
+using Clicky.ViewModels;
+
+namespace Clicky;
+
+public partial class App : Application
+{
+    internal LogService Log { get; private set; } = null!;
+    internal VirtualDesktopMetrics Desktop { get; private set; } = null!;
+    internal RunStateService RunState { get; private set; } = null!;
+    internal InputInjector Injector { get; private set; } = null!;
+    internal PlaybackEngine Engine { get; private set; } = null!;
+    internal InputCapture Capture { get; private set; } = null!;
+    internal HotkeyService Hotkeys { get; private set; } = null!;
+    internal ProfileStore Profiles { get; private set; } = null!;
+    internal ElevationMonitor Elevation { get; private set; } = null!;
+    internal MainViewModel ViewModel { get; private set; } = null!;
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        DispatcherUnhandledException += OnDispatcherUnhandledException;
+
+        Log = new LogService();
+        Log.Info("Clicky starting.");
+
+        Desktop = new VirtualDesktopMetrics();
+        var bounds = Desktop.PhysicalBounds;
+        Log.Info($"Virtual desktop bounds: {bounds.Width}x{bounds.Height} at ({bounds.Left}, {bounds.Top}).");
+
+        RunState = new RunStateService();
+        Injector = new InputInjector(Desktop);
+        Engine = new PlaybackEngine(Injector, RunState, Desktop, Log);
+        Capture = new InputCapture();
+        Hotkeys = new HotkeyService();
+        Profiles = new ProfileStore(Log, Desktop);
+        Elevation = new ElevationMonitor(Log);
+
+        ViewModel = new MainViewModel(RunState, Log, Desktop, Engine, Capture, Profiles, Elevation);
+        ViewModel.ProfileNamePrompt = title => Views.PromptWindow.Show(title, "Profile name:");
+        ErrorReporter.Initialize(ViewModel.SetStatus);
+        // NOTE: ClickObserved/MoveSampled fire on the capture hook thread. The view
+        // model subscribes internally WITH dispatcher marshaling — never subscribe
+        // these directly here or Rows mutations will run off the UI thread.
+        Capture.PhysicallyMovedDuringWatch += Engine.NotifyPhysicalMove;
+
+        var window = new Views.MainWindow { DataContext = ViewModel };
+        MainWindow = window;
+        window.Show();
+
+        var results = Hotkeys.RegisterAll(HotkeyMap.Defaults);
+        ViewModel.ReportHotkeyResults(results);
+
+        Hotkeys.Pressed += OnHotkeyPressed;
+
+        ViewModel.Initialize();
+    }
+
+    private void OnHotkeyPressed(HotkeyId id)
+    {
+        switch (id)
+        {
+            case HotkeyId.Kill:
+                Engine.Kill();
+                break;
+            case HotkeyId.StopRun:
+                Engine.RequestGracefulStop();
+                Dispatcher.BeginInvoke(() => ViewModel.NotifyGracefulStopRequested());
+                break;
+            case HotkeyId.StartRun:
+            case HotkeyId.PickPosition:
+            case HotkeyId.RecordToggle:
+            case HotkeyId.MovementToggle:
+                Dispatcher.BeginInvoke(() => ViewModel.HandleHotkey(id));
+                break;
+        }
+    }
+
+    private const int MaxRepeatExceptions = 3;
+    private static readonly TimeSpan RepeatWindow = TimeSpan.FromSeconds(30);
+
+    private readonly Queue<DateTime> _recentExceptionTimestamps = new();
+    private string? _lastExceptionKey;
+
+    private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
+    {
+        Log.Error("Unhandled UI exception.", e.Exception);
+
+        try { Hotkeys.UnregisterAll(); } catch { }
+
+        string key = e.Exception.GetType().Name + "::" + e.Exception.Message;
+        DateTime now = DateTime.UtcNow;
+        if (key != _lastExceptionKey)
+        {
+            _lastExceptionKey = key;
+            _recentExceptionTimestamps.Clear();
+        }
+        _recentExceptionTimestamps.Enqueue(now);
+        while (_recentExceptionTimestamps.Count > 0
+               && now - _recentExceptionTimestamps.Peek() > RepeatWindow)
+        {
+            _recentExceptionTimestamps.Dequeue();
+        }
+
+        if (_recentExceptionTimestamps.Count >= MaxRepeatExceptions)
+        {
+            MessageBox.Show(
+                "The same error keeps repeating. Clicky will now close to protect "
+                + "your system.\n\n" + e.Exception.Message,
+                "Clicky — fatal repeat error", MessageBoxButton.OK, MessageBoxImage.Error);
+            Environment.ExitCode = 1;
+            Shutdown();
+            e.Handled = true;
+            return;
+        }
+
+        MessageBox.Show(
+            $"An unexpected error occurred:\n{e.Exception.Message}",
+            "Clicky", MessageBoxButton.OK, MessageBoxImage.Error);
+        e.Handled = true;
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        try { Engine.Kill(); } catch { }
+        ViewModel?.Shutdown();
+        try { Capture.Stop(); } catch { }
+        try { Hotkeys.UnregisterAll(); } catch { }
+        try { Elevation?.Dispose(); } catch { }
+        try { Hotkeys?.Dispose(); } catch { }
+        try { Capture?.Dispose(); } catch { }
+        try { Engine?.Dispose(); } catch { }
+        Log?.Info("Clicky exiting.");
+        Log?.Dispose();
+        base.OnExit(e);
+    }
+}

@@ -1,0 +1,343 @@
+<Window x:Class="Clicky.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="clr-namespace:Clicky.ViewModels"
+        xmlns:infra="clr-namespace:Clicky.Infrastructure"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
+        Title="Clicky" Height="600" Width="900" MinHeight="420" MinWidth="700"
+        Topmost="True"
+        WindowStartupLocation="CenterScreen">
+    <Window.Resources>
+        <infra:BoolToVisibilityConverter x:Key="BoolToVis"/>
+        <infra:BoolToVisibilityConverter x:Key="InverseBoolToVis" Invert="True"/>
+        <Style x:Key="ToolButton" TargetType="Button">
+            <Setter Property="MinWidth" Value="84"/>
+            <Setter Property="Margin" Value="2"/>
+            <Setter Property="Padding" Value="8,4"/>
+        </Style>
+        <Style x:Key="PanelGroup" TargetType="GroupBox">
+            <Setter Property="Margin" Value="4"/>
+            <Setter Property="Padding" Value="4"/>
+        </Style>
+    </Window.Resources>
+
+    <DockPanel>
+        <!-- ============================ toolbar ============================ -->
+        <Border DockPanel.Dock="Top" Background="#F0F0F0" Padding="8,4">
+            <StackPanel>
+                <WrapPanel>
+                    <Button x:Name="PickButton"
+                            Content="Pick (F6)" Command="{Binding PickPositionCommand}"
+                            ToolTip="Pick a position: next click anywhere becomes a row (click is swallowed).">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource ToolButton}">
+                                <Setter Property="Content" Value="Pick (F6)"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsPicking}" Value="True">
+                                        <Setter Property="Background" Value="#FFE082"/>
+                                        <Setter Property="FontWeight" Value="Bold"/>
+                                        <Setter Property="Content" Value="Cancel Pick (F6)"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button x:Name="RecordButton" Content="Record (F7)" Command="{Binding RecordToggleCommand}">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource ToolButton}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsRecording}" Value="True">
+                                        <Setter Property="Background" Value="#EF5350"/>
+                                        <Setter Property="Foreground" Value="White"/>
+                                        <Setter Property="Content" Value="Stop Rec (F7)"/>
+                                        <Setter Property="FontWeight" Value="Bold"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <ToggleButton x:Name="MovementToggle" MinWidth="110" Margin="2" Padding="8,4"
+                                  IsChecked="{Binding MovementOn}" IsEnabled="{Binding IsCaptureAvailable}"
+                                  ToolTip="When ON, recordings capture movement paths; applies to the next segment.">
+                        <ToggleButton.Template>
+                            <ControlTemplate TargetType="ToggleButton">
+                                <Border x:Name="bd" Background="#E0E0E0" CornerRadius="3" Padding="{TemplateBinding Padding}"
+                                        BorderBrush="#999" BorderThickness="1">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsChecked" Value="True">
+                                        <Setter TargetName="bd" Property="Background" Value="#A5D6A7"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </ToggleButton.Template>
+                        <TextBlock Text="Movement (F8)"/>
+                    </ToggleButton>
+
+                    <Separator Margin="6,4" Width="2"/>
+
+                    <Button x:Name="StartButton" Style="{StaticResource ToolButton}"
+                            Content="Start (F9)" FontWeight="Bold" Command="{Binding StartRunCommand}"/>
+                    <Button x:Name="StopButton" Style="{StaticResource ToolButton}"
+                            Content="Stop (F10)" Command="{Binding StopRunCommand}"/>
+                    <Button x:Name="KillButton" Content="Kill (F12)" Command="{Binding KillRunCommand}">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource ToolButton}">
+                                <Setter Property="Foreground" Value="#B71C1C"/>
+                                <Setter Property="FontWeight" Value="Bold"/>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- ======================= elevation banner ======================= -->
+        <Border x:Name="ElevationBanner" DockPanel.Dock="Top"
+                Background="#FFF3CD" BorderBrush="#E0C068" BorderThickness="0,0,0,1" Padding="10,6"
+                Visibility="{Binding ShowElevationBanner, Converter={StaticResource BoolToVis}}">
+            <TextBlock TextWrapping="Wrap"
+                       Text="⚠ The focused window is running elevated (administrator). Clicks and movements will NOT reach it while this app runs unelevated."/>
+        </Border>
+
+        <!-- ========================== status bar ========================== -->
+        <StatusBar DockPanel.Dock="Bottom">
+            <StatusBarItem>
+                <Ellipse Width="12" Height="12" Fill="{Binding PhaseBrush}" VerticalAlignment="Center"/>
+            </StatusBarItem>
+            <StatusBarItem>
+                <TextBlock Text="{Binding PhaseText}" FontWeight="Bold"/>
+            </StatusBarItem>
+            <Separator/>
+            <StatusBarItem>
+                <TextBlock Text="{Binding StatusMessage}" TextTrimming="CharacterEllipsis"/>
+            </StatusBarItem>
+        </StatusBar>
+
+        <!-- =========================== main area ========================== -->
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="270"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- action list -->
+            <DockPanel Grid.Column="0" Margin="6,6,0,6">
+                <TextBlock DockPanel.Dock="Top" FontWeight="Bold" Margin="2,0,0,4">
+                    <Run Text="Sequence — "/><Run Text="{Binding RowCountText, Mode=OneWay}"/>
+                </TextBlock>
+                <Border DockPanel.Dock="Top" Background="#FAFAFA" BorderBrush="#DDD" BorderThickness="0,0,0,1" Padding="6,3">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="66"/>
+                            <ColumnDefinition Width="96"/>
+                            <ColumnDefinition Width="60"/>
+                            <ColumnDefinition Width="60"/>
+                            <ColumnDefinition Width="64"/>
+                            <ColumnDefinition Width="88"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Type" FontWeight="SemiBold"/>
+                        <TextBlock Grid.Column="1" Text="Edit / Reorder" FontWeight="SemiBold"/>
+                        <TextBlock Grid.Column="2" Text="X" FontWeight="SemiBold"/>
+                        <TextBlock Grid.Column="3" Text="Y" FontWeight="SemiBold"/>
+                        <TextBlock Grid.Column="4" Text="Delay ms" FontWeight="SemiBold"/>
+                        <TextBlock Grid.Column="5" Text="Button" FontWeight="SemiBold"/>
+                        <TextBlock Grid.Column="6" Text="Speed" FontWeight="SemiBold"/>
+                    </Grid>
+                </Border>
+                <ItemsControl ItemsSource="{Binding Rows}"
+                              VirtualizingPanel.IsVirtualizing="True"
+                              VirtualizingPanel.VirtualizationMode="Standard"
+                              ScrollViewer.CanContentScroll="True"
+                              KeyboardNavigation.DirectionalNavigation="Contained">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <VirtualizingStackPanel/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.Template>
+                        <ControlTemplate TargetType="ItemsControl">
+                            <Border BorderBrush="#DDD" BorderThickness="1">
+                                <ScrollViewer Focusable="False" CanContentScroll="True"
+                                              VerticalScrollBarVisibility="Auto">
+                                    <ItemsPresenter/>
+                                </ScrollViewer>
+                            </Border>
+                        </ControlTemplate>
+                    </ItemsControl.Template>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border x:Name="RowBorder" Padding="6,4" BorderBrush="#E5E5E5" BorderThickness="0,0,0,1">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="66"/>
+                                        <ColumnDefinition Width="96"/>
+                                        <ColumnDefinition Width="60"/>
+                                        <ColumnDefinition Width="60"/>
+                                        <ColumnDefinition Width="64"/>
+                                        <ColumnDefinition Width="88"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding TypeLabel}" FontWeight="SemiBold"/>
+                                        <TextBlock x:Name="RecBadge" Text="recorded" FontSize="10"
+                                                   Foreground="#B26A00" Visibility="Collapsed"/>
+                                        <TextBlock x:Name="EndClickBadge" Text="+ click at end" FontSize="10"
+                                                   Foreground="#555" Visibility="Collapsed"/>
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="▲" Width="24" Height="22" Margin="0,0,2,0"
+                                                Command="{Binding MoveUpCommand}" ToolTip="Move row up"/>
+                                        <Button Content="▼" Width="24" Height="22" Margin="0,0,2,0"
+                                                Command="{Binding MoveDownCommand}" ToolTip="Move row down"/>
+                                        <Button Content="✕" Width="24" Height="22"
+                                                Command="{Binding DeleteCommand}" ToolTip="Delete row"/>
+                                    </StackPanel>
+
+                                    <TextBox Grid.Column="2" Height="22" VerticalContentAlignment="Center"
+                                             Text="{Binding TextX, UpdateSourceTrigger=LostFocus}"
+                                             ToolTip="X coordinate (virtual-desktop pixels)"/>
+                                    <TextBox Grid.Column="3" Height="22" VerticalContentAlignment="Center"
+                                             Text="{Binding TextY, UpdateSourceTrigger=LostFocus}"
+                                             ToolTip="Y coordinate (virtual-desktop pixels)"/>
+                                    <TextBox Grid.Column="4" Height="22" VerticalContentAlignment="Center"
+                                             Text="{Binding TextDelay, UpdateSourceTrigger=LostFocus}"
+                                             ToolTip="Delay before this row executes (ms)"/>
+
+                                    <!-- click-only editor -->
+                                    <ComboBox Grid.Column="5" Height="22" VerticalAlignment="Center"
+                                              x:Name="ButtonCombo"
+                                              ItemsSource="{x:Static vm:ActionRowViewModel.ButtonValues}"
+                                              SelectedItem="{Binding Button}"/>
+
+                                    <!-- move-only editors -->
+                                    <StackPanel Grid.Column="6" Orientation="Horizontal" VerticalAlignment="Center"
+                                                x:Name="MoveEditors" Visibility="Collapsed">
+                                        <ComboBox Width="78" Height="22" VerticalAlignment="Center"
+                                                  ItemsSource="{x:Static vm:ActionRowViewModel.SpeedModeValues}"
+                                                  SelectedItem="{Binding SpeedMode}"
+                                                  ToolTip="Fixed = constant speed; Real-time = recorded timing"/>
+                                        <TextBox Width="56" Height="22" Margin="4,0,0,0" VerticalContentAlignment="Center"
+                                                 Text="{Binding FixedSpeedPxPerSec, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0}}"
+                                                 IsEnabled="{Binding IsFixedSpeedActive}"
+                                                 ToolTip="Fixed speed (px per second)"/>
+                                        <TextBlock Text="px/s" Margin="3,0,0,0" VerticalAlignment="Center" Foreground="#777"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding Origin}" Value="Recorded">
+                                    <Setter TargetName="RowBorder" Property="Background" Value="#FFF7E0"/>
+                                    <Setter TargetName="RecBadge" Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding HasEndClick}" Value="True">
+                                    <Setter TargetName="EndClickBadge" Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsClick}" Value="True">
+                                    <Setter TargetName="ButtonCombo" Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsMove}" Value="True">
+                                    <Setter TargetName="MoveEditors" Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsClick}" Value="False">
+                                    <Setter TargetName="ButtonCombo" Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock DockPanel.Dock="Bottom" Text="Empty sequence — press Pick (F6) or Record (F7) to add rows."
+                           Foreground="#888" FontStyle="Italic" Margin="2,4,0,0"
+                           Visibility="{Binding HasRows, Converter={StaticResource InverseBoolToVis}}"/>            </DockPanel>
+
+            <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                          Background="Transparent"/>
+
+            <!-- settings panel -->
+            <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" Margin="0,6,6,6">
+                <StackPanel>
+                    <GroupBox Header="Run mode" Style="{StaticResource PanelGroup}">
+                        <StackPanel>
+                            <ComboBox ItemsSource="{x:Static vm:MainViewModel.RunModes}"
+                                      SelectedItem="{Binding SelectedRunMode}" Margin="0,0,0,6"
+                                      ToolTip="Cycles: repeat N times · Duration: run for N seconds · Infinite: until stopped"/>
+                            <TextBlock Text="Cycle count" FontSize="11" Foreground="#555"
+                                       Visibility="{Binding IsCyclesInputVisible, Converter={StaticResource BoolToVis}}"/>
+                            <TextBox Height="22" Margin="0,0,0,6" VerticalContentAlignment="Center"
+                                     Text="{Binding CycleCountText, UpdateSourceTrigger=LostFocus}"
+                                     Visibility="{Binding IsCyclesInputVisible, Converter={StaticResource BoolToVis}}"/>
+                            <TextBlock Text="Duration (seconds)" FontSize="11" Foreground="#555"
+                                       Visibility="{Binding IsDurationInputVisible, Converter={StaticResource BoolToVis}}"/>
+                            <TextBox Height="22" VerticalContentAlignment="Center"
+                                     Text="{Binding DurationSecondsText, UpdateSourceTrigger=LostFocus}"
+                                     Visibility="{Binding IsDurationInputVisible, Converter={StaticResource BoolToVis}}"/>
+                        </StackPanel>
+                    </GroupBox>
+
+                    <GroupBox Header="Safety" Style="{StaticResource PanelGroup}">
+                        <CheckBox Content="Abort run on manual mouse move"
+                                  IsChecked="{Binding AbortOnManualMove}"
+                                  ToolTip="Stops the run promptly when you physically move the mouse (synthesized movement never triggers it). Persists with the profile."/>
+                    </GroupBox>
+
+                    <GroupBox Header="Humanization" Style="{StaticResource PanelGroup}">
+                        <StackPanel>
+                            <CheckBox Content="Delay jitter" IsChecked="{Binding DelayJitterEnabled}"
+                                      ToolTip="Randomize each delay within ±JitterPercent% (capped at ±100 ms)."/>
+                            <StackPanel Orientation="Horizontal" Margin="18,2,0,6">
+                                <TextBlock Text="± %" Width="34" VerticalAlignment="Center" Foreground="#555"/>
+                                <TextBox Width="60" Height="22" VerticalContentAlignment="Center"
+                                         Text="{Binding JitterPercentText, UpdateSourceTrigger=LostFocus}"/>
+                            </StackPanel>
+                            <CheckBox Content="Position offset" IsChecked="{Binding PositionOffsetEnabled}"
+                                      ToolTip="Shift each click by a random amount within the radius."/>
+                            <StackPanel Orientation="Horizontal" Margin="18,2,0,0">
+                                <TextBlock Text="Radius px" Width="60" VerticalAlignment="Center" Foreground="#555"/>
+                                <TextBox Width="60" Height="22" VerticalContentAlignment="Center"
+                                         Text="{Binding OffsetRadiusText, UpdateSourceTrigger=LostFocus}"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </GroupBox>
+
+                    <GroupBox Header="Profiles" Style="{StaticResource PanelGroup}">
+                        <StackPanel>
+                            <ListBox x:Name="ProfileListBox" Height="130" Margin="0,0,0,6"
+                                     ItemsSource="{Binding ProfileList}"
+                                     SelectedItem="{Binding SelectedProfile}">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{Binding RowCount, StringFormat='{}{0} rows'}" Margin="8,0,0,0"
+                                                       Foreground="#777" FontSize="11"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <WrapPanel>
+                                <Button Content="Save As…" MinWidth="76" Margin="0,0,4,4" Padding="8,4"
+                                        Command="{Binding SaveProfileAsCommand}"/>
+                                <Button Content="Load" MinWidth="56" Margin="0,0,4,4" Padding="8,4"
+                                        Command="{Binding LoadSelectedProfileCommand}"/>
+                                <Button Content="Reload" MinWidth="62" Padding="8,4"
+                                        Command="{Binding ReloadProfilesCommand}"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </GroupBox>
+
+                    <Button Content="Restart as Administrator" Margin="4" Padding="8,4"
+                            Command="{Binding RestartAsAdminCommand}"
+                            ToolTip="Relaunch Clicky elevated so input can reach administrator windows."/>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </DockPanel>
+</Window>

@@ -1,0 +1,232 @@
+using System.Windows;
+using System.Windows.Input;
+using Clicky.Infrastructure;
+using Clicky.Models;
+using Clicky.Services;
+using MouseButton = Clicky.Models.MouseButton;
+
+namespace Clicky.ViewModels;
+
+public sealed class ActionRowViewModel : ViewModelBase
+{
+    private readonly ActionRow _row;
+    private readonly MainViewModel _main;
+
+    private string _textX;
+    private string _textY;
+    private string _textDelay;
+    private double _fixedSpeedPxPerSec;
+    private SpeedMode _speedMode;
+
+    public ActionRowViewModel(ActionRow row, MainViewModel main)
+    {
+        _row = row;
+        _main = main;
+        _textX = row.X.ToString();
+        _textY = row.Y.ToString();
+        _textDelay = row.DelayMs.ToString();
+        _fixedSpeedPxPerSec = row is MoveRow m ? m.FixedSpeedPxPerSec : 500;
+        _speedMode = row is MoveRow mv ? mv.SpeedMode : SpeedMode.Fixed;
+
+        MoveUpCommand = new RelayCommand(() => _main.MoveRowUp(this), () => _main.CanMoveRowUp(this));
+        MoveDownCommand = new RelayCommand(() => _main.MoveRowDown(this), () => _main.CanMoveRowDown(this));
+        DeleteCommand = new RelayCommand(() => _main.DeleteRow(this));
+    }
+
+    public ActionRow Row => _row;
+    public Guid Id => _row.Id;
+    public ActionType Type => _row.Type;
+    public RowOrigin Origin => _row.Origin;
+    public bool IsRecorded => _row.Origin == RowOrigin.Recorded;
+    public bool IsClick => _row is ClickRow;
+    public bool IsMove => _row is MoveRow;
+
+    public string TypeLabel => _row.Type switch
+    {
+        ActionType.Click => "Click",
+        ActionType.Move => "Move",
+        _ => "?",
+    };
+
+    public ICommand MoveUpCommand { get; }
+    public ICommand MoveDownCommand { get; }
+    public ICommand DeleteCommand { get; }
+
+    public string TextX
+    {
+        get => _textX;
+        set => SetCoordinate(value, true);
+    }
+
+    public string TextY
+    {
+        get => _textY;
+        set => SetCoordinate(value, false);
+    }
+
+    public string TextDelay
+    {
+        get => _textDelay;
+        set => SetDelay(value);
+    }
+
+    public MouseButton Button
+    {
+        get => _row is ClickRow c ? c.Button : MouseButton.Left;
+        set
+        {
+            if (_row is ClickRow click && click.Button != value)
+            {
+                click.Button = value;
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public bool HasEndClick => _row is MoveRow { EndClickButton: not null };
+
+    public bool IsFixedSpeedActive => _row is MoveRow { SpeedMode: SpeedMode.Fixed };
+
+    public SpeedMode SpeedMode
+    {
+        get => _speedMode;
+        set
+        {
+            if (_row is MoveRow move && move.SpeedMode != value)
+            {
+                move.SpeedMode = value;
+                _speedMode = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(IsFixedSpeedActive));
+            }
+            else if (_row is not MoveRow)
+            {
+                _speedMode = value;
+            }
+        }
+    }
+
+    public double FixedSpeedPxPerSec
+    {
+        get => _fixedSpeedPxPerSec;
+        set
+        {
+            if (_row is MoveRow move && Math.Abs(move.FixedSpeedPxPerSec - value) > 0.001 && value > 0)
+            {
+                move.FixedSpeedPxPerSec = value;
+                _fixedSpeedPxPerSec = value;
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    internal void RefreshFromModel()
+    {
+        _textX = _row.X.ToString();
+        _textY = _row.Y.ToString();
+        _textDelay = _row.DelayMs.ToString();
+        if (_row is MoveRow m)
+        {
+            _speedMode = m.SpeedMode;
+            _fixedSpeedPxPerSec = m.FixedSpeedPxPerSec;
+        }
+        OnPropertyChanged(nameof(TextX));
+        OnPropertyChanged(nameof(TextY));
+        OnPropertyChanged(nameof(TextDelay));
+        OnPropertyChanged(nameof(SpeedMode));
+        OnPropertyChanged(nameof(FixedSpeedPxPerSec));
+        OnPropertyChanged(nameof(Button));
+        OnPropertyChanged(nameof(HasEndClick));
+    }
+
+    private void SetCoordinate(string text, bool isX)
+    {
+        if (!int.TryParse(text, out int parsed))
+        {
+            ReportProblem($"'{text}' is not a valid integer coordinate.");
+            RaiseRevert(isX);
+            return;
+        }
+
+        var bounds = _main.DesktopBounds;
+        if (!CoordinateMath.IsInBounds(parsed, isX ? _row.Y : _row.X, bounds, out string guidance))
+        {
+            ReportProblem(guidance);
+            RaiseRevert(isX);
+            return;
+        }
+
+        if (isX)
+        {
+            if (_row.X == parsed)
+                return;
+            ApplyCoordinate(parsed, isX);
+            _row.X = parsed;
+            _textX = text.Trim();
+        }
+        else
+        {
+            if (_row.Y == parsed)
+                return;
+            ApplyCoordinate(parsed, isX);
+            _row.Y = parsed;
+            _textY = text.Trim();
+        }
+        OnPropertyChanged(isX ? nameof(TextX) : nameof(TextY));
+    }
+
+    private void ApplyCoordinate(int parsed, bool isX)
+    {
+        if (_row is not MoveRow move)
+            return;
+        int other = isX ? _row.Y : _row.X;
+        if (isX)
+            move.SetEndpoint(parsed, other);
+        else
+            move.SetEndpoint(other, parsed);
+    }
+
+    private void SetDelay(string text)
+    {
+        if (!int.TryParse(text, out int parsed))
+        {
+            ReportProblem($"'{text}' is not a valid delay in milliseconds.");
+            _textDelay = _row.DelayMs.ToString();
+            OnPropertyChanged(nameof(TextDelay));
+            return;
+        }
+        if (parsed < 0 || parsed > ActionRow.MaxDelayMs)
+        {
+            ReportProblem($"Delay must be between 0 and {ActionRow.MaxDelayMs} ms.");
+            _textDelay = _row.DelayMs.ToString();
+            OnPropertyChanged(nameof(TextDelay));
+            return;
+        }
+        _row.DelayMs = parsed;
+        _textDelay = text.Trim();
+        OnPropertyChanged(nameof(TextDelay));
+    }
+
+    private void RaiseRevert(bool isX)
+    {
+        if (isX)
+        {
+            _textX = _row.X.ToString();
+            OnPropertyChanged(nameof(TextX));
+        }
+        else
+        {
+            _textY = _row.Y.ToString();
+            OnPropertyChanged(nameof(TextY));
+        }
+    }
+
+    private void ReportProblem(string message) => _main.ReportRowProblem(message);
+
+    public static MouseButton[] ButtonValues { get; } =
+        [MouseButton.Left, MouseButton.Right, MouseButton.Middle, MouseButton.X1, MouseButton.X2];
+
+    public static SpeedMode[] SpeedModeValues { get; } = [SpeedMode.Fixed, SpeedMode.RealTime];
+
+    public override string ToString() => $"{TypeLabel} ({_row.X}, {_row.Y})";
+}
