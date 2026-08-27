@@ -1,0 +1,14 @@
+# Build artifacts
+bin/
+obj/
+dist/
+
+# IDE / editor state
+.vs/
+.idea/
+*.user
+*.suo
+*.DS_Store
+
+# Logs
+*.log
