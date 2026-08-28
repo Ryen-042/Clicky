@@ -58,6 +58,7 @@ Common attributes of every sequence step.
 | `SpeedMode` | SpeedMode | required | Default `Fixed` |
 | `FixedSpeedPxPerSec` | double | > 0 | Default 500; used only when `SpeedMode = Fixed` |
 | `EndClickButton` | MouseButton? | nullable | Non-null when the segment closed on a user click (FR-014): the click executes immediately after the path completes |
+| `StartClickButton` | MouseButton? | nullable | Non-null for a **drag**: the button is held down from the path's first point through its last point during playback (FR-014/024a). Mutually normal role with `EndClickButton`; a drag row has no standalone click row |
 
 (`X`,`Y` = segment endpoint = final point.)
 
@@ -134,10 +135,16 @@ None --record toggle (F7)-->          RecordClicksOnly or RecordMovement
                                       (per current movement-toggle state, FR-012)
 RecordClicksOnly:
     each real click -> one ClickRow appended (FR-013)
-RecordMovement:
-    open segment --click-->           row finalized w/ EndClickButton;
-                                      next segment opens as RecordMovement if still recording (FR-014)
+RecordMovement (gesture-aware, FR-014/014a):
+    open segment --press held + move + release--> drag row: MoveRow closed with
+        StartClickButton set (button held from start through end); next segment opens
+        if still recording (FR-014a)
+    open segment --static press + release (no move)--> click row appended; the
+        preceding open segment, if any, closes tagged with EndClickButton (preserves
+        the move-then-click representation)
     open segment --record toggle-->   segment finalized without click; session -> None
+    any gesture still open when recording stops --> resolved safely (closed as drag if
+        it moved, as click otherwise)
 Any Recording kind --record toggle--> None
 RecordClicksOnly <--F8--> RecordMovement  (movement toggle flips kind; applies to the NEXT segment)
 AbortWatch: engine-scoped watch during runs with abort-on-move enabled (FR-028);

@@ -121,7 +121,9 @@ mouse movements over any application. With the movement toggle OFF (clicks-only)
 real click becomes a click row. With the movement toggle ON, continuous movement is
 buffered into movement rows: a segment closes when the user clicks (the click attaches
 to the end of that movement row) or when they press the record shortcut again; if still
-recording, a new segment begins immediately. Recorded rows are visually distinguishable
+recording, a new segment begins immediately. A press-and-hold-then-drag gesture (press,
+move while holding, release) records as a single drag row that replays holding the
+button from its start through its path. Recorded rows are visually distinguishable
 from manually-added ones. Recording observes global input passively — real clicks still
 reach the applications under them.
 
@@ -144,10 +146,16 @@ types, order, recorded badges, and that target apps received the real clicks.
 3. **Given** an open movement segment, **When** the user presses the record shortcut
    again, **Then** the segment closes as a movement row without a trailing click and
    recording ends.
-4. **Given** a mixed sequence of picked, recorded, and edited rows, **When** the user
+4. **Given** record mode active with movement toggle ON, **When** the user presses and
+   holds a mouse button while moving (a drag), then releases, **Then** one drag row is
+   created whose path holds that button from its start point through its end point.
+5. **Given** a drag gesture, **When** it is replayed, **Then** the button is pressed at
+   the path's start, held while the cursor traces the recorded path, and released at
+   the path's end (a true drag, not a click at the start).
+6. **Given** a mixed sequence of picked, recorded, and edited rows, **When** the user
    views the list, **Then** recorded rows are visually distinguishable from manually
-   added ones at a glance.
-5. **Given** record mode active over another application, **When** the user performs
+   added ones at a glance, and drag rows show a distinct "drag" cue.
+7. **Given** record mode active over another application, **When** the user performs
    real clicks, **Then** those clicks reach the underlying application normally
    (recording does not block or consume live input).
 
@@ -294,6 +302,10 @@ jitter range; click positions vary within the configured radius).
   → That action finishes; the run ends without starting another cycle.
 - What happens during very long recordings (thousands of captured points)? → The app
   stays responsive; capture keeps up with real input without dropping clicks.
+- What happens if a drag is interrupted before release (e.g., the user presses a second
+  button or stops recording mid-drag)? → The held gesture is resolved safely: a
+  partially-drawn drag that already moved is closed as a drag row; only a press with no
+  movement degrades to a click. Recording stop resolves any still-open gesture.
 - What happens when the app loses focus during a run? → The run continues; shortcuts
   keep working because they are global.
 - What happens when the user closes the app while a run is active? → The run is
@@ -347,7 +359,13 @@ jitter range; click positions vary within the configured radius).
 - **FR-014**: With the movement toggle on, continuous movement MUST buffer into a
   single movement row that closes when the user clicks (click attached to that row's
   end) or when the record shortcut is pressed; if recording is still active after a
-  segment closes, a new segment MUST begin immediately.
+  segment closes, a new segment MUST begin immediately. A press-hold-move-release
+  gesture MUST be recognized and captured as a single drag row that holds the button
+  from its start through its end.
+- **FR-014a**: Recording MUST distinguish a drag (press → move while held → release)
+  from a static click (press → release with no meaningful movement): the former
+  records a drag row, the latter a click row (which may attach to a preceding move's
+  end).
 - **FR-015**: Recording MUST capture real input globally — including input occurring
   outside the app's own window — and MUST do so passively, never blocking or consuming
   the user's live clicks.
@@ -374,6 +392,11 @@ jitter range; click positions vary within the configured radius).
   current action and stop before starting the next (documented default).
 - **FR-024**: Playback MUST honor each movement row's speed mode: constant configured
   speed for Fixed, recorded inter-point timing for Real-time.
+- **FR-024a**: Playback of a drag row MUST press the start-button at the path's first
+  point, trace the recorded path while holding the button, and release it at the path's
+  last point. The held-button move MUST be delivered as a real drag to the target
+  application (not merely a cursor teleport), and the button MUST be released even if
+  the run is aborted mid-drag.
 - **FR-025**: The system MUST synthesize input at absolute virtual-desktop screen
   coordinates spanning all monitors, so replayed actions land on the same visual spots
   they were picked/recorded, including negative coordinates and mixed-DPI layouts.
@@ -439,9 +462,10 @@ jitter range; click positions vary within the configured radius).
 
 - **Action Row**: One step in the sequence. Either a *Click* (screen position + mouse
   button) or a *Movement* (ordered, timestamped path of points, optionally ending with
-  an attached click). Common attributes: X, Y, delay-before-execution, origin
-  (manually added vs recorded). Movement-only attributes: speed mode (Fixed /
-  Real-time), fixed speed value.
+  an attached click and/or starting with a held (drag) button). Common attributes: X,
+  Y, delay-before-execution, origin (manually added vs recorded). Movement-only
+  attributes: speed mode (Fixed / Real-time), fixed speed value, optional start-click
+  button (drag) and optional end-click button.
 - **Sequence**: The ordered list of action rows forming one cycle of playback.
 - **Profile**: A named, persisted unit combining a sequence with its run settings
   (run mode, cycle count, duration), comfort options (abort-on-manual-move), and

@@ -367,11 +367,52 @@ settings survive save/reload (quickstart.md scenario 8)
 ### Implementation status (automated execution)
 
 All implementation tasks T001–T059 are complete: build succeeds with 0
-warnings/0 errors and all 46 unit tests pass (CoordinateMath, HotkeyMap,
+warnings/0 errors and all 47 unit tests pass (CoordinateMath, HotkeyMap,
 Humanization, ProfileSerialization). The remaining unchecked tasks
 (T025-verify, T031, T036, T042, T047, T050, T054, T060) are MANUAL GUI
 verification scenarios that require a human operator at the machine — they are
 left honestly unchecked pending execution per quickstart.md.
+
+---
+
+## Phase 11: Drag Gesture Record & Replay (Enhancement)
+
+**Purpose**: Recognize and faithfully replay a press-hold-move-release gesture as a
+true drag, in addition to plain movement (move-then-click) rows.
+
+*These tasks were added after the original 001 task list, on branch
+`feature/drag-gesture-record-replay`. Prior US3/US2 behavior (EndClickButton
+move-then-click) is preserved unchanged.*
+
+- [x] T061 [US3] Extend `src/Models/ActionRow.cs` MoveRow with an optional
+      `StartClickButton` (nullable `MouseButton`) with copy in `DeepCopy`, marking
+      a drag whose button is held from the path's start through its end
+- [x] T062 [US3] Extend `src/Services/InputCapture.cs` with gesture tracking in the
+      RecordMovement path: `GestureDownObserved`/`GestureUpObserved` events,
+      `BeginGesture`/`EndGesture`, and a `_gestureHadMove` flag set when held
+      movement is sampled (press with movement → drag; press without → click)
+- [x] T063 [US3] Implement gesture resolution in
+      `src/ViewModels/MainViewModel.cs`: `OnGestureDown`/`OnGestureUp`, closing a
+      held-drag path as a MoveRow with `StartClickButton` set
+      (`CloseOpenSegmentIntoDrag`), and degrading a static press to a click that
+      tags any leading move with `EndClickButton` (preserving move-then-click);
+      `FinalizeRecordingStop` resolves a still-open gesture; `ResetCaptureGestureState`
+      on record toggles
+- [x] T064 [US2] Add `SendDrag` to `IInputInjector` + `src/Services/InputInjector.cs`:
+      press button at first point, trace path with injected relative mouse-move
+      events (`DragMoveTo` steering), release at last point, always releasing on
+      kill/abort; route MoveRow with `StartClickButton` to `SendDrag` in
+      `src/Services/PlaybackEngine.cs` (else `SendPath`)
+- [x] T065 [US4] Serialize `startClickButton` through
+      `src/Services/ProfileStore.cs` `MoveRowDto`/`ToDto`/`MapRow`; add a
+      `StartDragBadge` (via `HasStartClick`) in `src/ViewModels/ActionRowViewModel.cs`
+      + `src/Views/MainWindow.xaml`; extend `tests/ProfileSerializationTests.cs`
+      round-trip for `StartClickButton` and add a backward-compat test
+      (`MoveRowWithoutDragFields_LoadsAsPlainMove`)
+- [x] T066 [US2] Manually verify drag replay in a draw app (e.g., MS Paint): a
+      recorded press-hold-draw-release replays as a held-move trace (verified working);
+      see quickstart.md scenario for the drag record/replay validation
+
 
 ---
 

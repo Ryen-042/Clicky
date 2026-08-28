@@ -63,6 +63,8 @@ interface IInputCapture {
     void Stop();
     event Action<CapturedClick> ClickObserved;        // marshaled off the hook thread
     event Action<MoveSegmentDelta> MoveSampled;       // batched point samples
+    event Action<CapturedClick> GestureDownObserved;  // press seen during RecordMovement
+    event Action<CapturedGesture> GestureUpObserved;  // release resolved as drag-or-click
     event Action PhysicallyMovedDuringWatch;          // abort-on-move signal (FR-028)
 }
 ```
@@ -72,8 +74,11 @@ all aggregation happens downstream. Click events are never dropped under flood
 (grow/block); only movement samples may be coalesced (SC-004). In `PickPosition`
 kind exactly one click is swallowed (return nonzero) then capture auto-stops
 (FR-002..004). In `RecordClicksOnly`/`RecordMovement` kinds nothing is ever
-swallowed (FR-015). In `AbortWatch` kind, injected events (`LLMHF_INJECTED`) are
-ignored and physical moves raise the signal.
+swallowed (FR-015). In `RecordMovement` kind, presses and releases are tracked as
+gestures (`GestureDownObserved`/`GestureUpObserved`): a release after held movement
+denotes a drag, a release with no movement denotes a click (FR-014a). In
+`AbortWatch` kind, injected events (`LLMHF_INJECTED`) are ignored and physical moves
+raise the signal.
 
 ## IInputInjector — synthesis (Principle II)
 
@@ -83,12 +88,18 @@ interface IInputInjector {
     void MoveTo(int x, int y);
     void SendPath(IReadOnlyList<PointSample> points, SpeedMode mode, double fixedSpeedPxPerSec,
                   CancellationToken kill);                        // polls kill each slice (~16 ms)
+    void SendDrag(MouseButton button, IReadOnlyList<PointSample> points, SpeedMode mode,
+                  double fixedSpeedPxPerSec, CancellationToken kill);  // press-hold-move-release
 }
 ```
 
 Rules: all coordinates are physical virtual-desktop pixels normalized internally via
 `CoordinateMath` (D5). Every public method accepts the kill token where work can span
 time; mid-path cancellation leaves the cursor at the last completed sample.
+`SendDrag` presses `button` at the first point, traces the path while holding it, and
+releases at the last point; the held-button moves are delivered as injected mouse-move
+events (not cursor teleports) so the target receives a true drag (FR-024a). The button
+is released even if the token is cancelled mid-drag (finally-style guarantee).
 
 ## IProfileStore — persistence (Principle V, FR-031..035)
 

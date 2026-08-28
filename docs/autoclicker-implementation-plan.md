@@ -31,6 +31,7 @@ Mark items `[x]` as they're completed.
 - [X] Pick-position mode: click-to-capture a coordinate, insert as a row
 - [X] Recording mode (clicks-only): each real click becomes a row, visually flagged as "recorded" vs manually added
 - [X] Recording mode (movement): buffer points into one row per continuous segment, closing the segment on click or on record-toggle shortcut
+- [X] Drag gestures: a press-hold-move-release is recorded as a drag row (button held from path start through end); a press without movement stays a click
 - [X] Fixed-speed vs real-time replay toggle per movement row
 
 ## Phase 4 — Action List UI
@@ -40,6 +41,7 @@ Mark items `[x]` as they're completed.
 
 ## Phase 5 — Playback Engine
 - [X] Sequential player that walks the action list, respecting per-row delay and movement speed mode
+- [X] Drag playback: press button at path start, trace path while held (injected moves), release at path end; releases even on abort
 - [X] Run modes: fixed cycle count, fixed duration, infinite
 - [X] Stop hotkey and kill hotkey wired into the running player (must interrupt mid-cycle, not just after)
 - [X] Optional: abort-on-manual-mouse-move detection (toggleable)

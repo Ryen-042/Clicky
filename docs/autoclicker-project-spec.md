@@ -38,6 +38,7 @@ Non-goals: `SendInput`-generated events are expected to be flagged as synthetic 
   - **Toggle on (movement)**: mouse movement is buffered continuously into a single **movement** row. The segment closes (row is finalized) when:
     - the user performs a click (the click is appended to/associated with the end of that movement row), **or**
     - the user presses the record shortcut again (ends the segment without a trailing click).
+  - **Drags**: a press-hold-move-release gesture (e.g., drawing with a mouse) is recognized and recorded as a dedicated **drag** row that holds the pressed button from the path's start through its end, rather than as a click at the start. A press with no meaningful movement remains a click (and may attach to the end of a preceding move).
   - After a segment closes, if recording is still active, a new segment/row begins immediately.
 - Rows created via recording are visually distinguished in the list from rows added manually (e.g., via Pick Position or manual insert) — e.g., a different row background or a small "recorded" badge. This is a UI cue only, not a different data type.
 - Recording must capture real global input (via a low-level hook), not just input inside the app's own window, since the user is clicking/moving over other applications.
@@ -51,6 +52,7 @@ Each row has:
 - **Delay (ms)**: wait time before this row executes during playback; editable numeric field on every row
 - **Movement rows only**:
   - **Speed mode toggle**: *Fixed* (replay the path at a configured constant speed regardless of how long the user took) vs *Real-time* (replay using the actual recorded timing between points)
+  - **Optional drag button** (`startClickButton`): when set, this is a drag — the button is held down from the path's start through its end during playback. When empty, the row is a plain move (optionally ending with a click via `endClickButton`).
   - Underlying path data (list of timestamped points) — not necessarily exposed as individually editable in v1, but must be preserved so playback can honor speed mode
 
 Row-level controls: delete, move up, move down. Reordering changes execution order directly.

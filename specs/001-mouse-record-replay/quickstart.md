@@ -69,13 +69,24 @@ dotnet run --project src/Clicky.csproj
    (visually distinct from manual rows); no movement rows; the real apps received
    every click (recording is passive).
 
-### 4. Recording with movement (US3 / FR-014)
+### 4. Recording with movement & drag (US3 / FR-014, FR-014a)
 
 1. Toggle movement ON (F8). Press F7. Move the mouse in a slow arc, then click;
    move again, press F7.
-2. **Expect**: two Move rows — first ends with an attached click
+   **Expect**: two Move rows — first ends with an attached click
    (`EndClickButton` set), second without; a new segment started after the click;
    recorded badge present; path point counts reflect the arcs.
+2. **Drag record**: with movement ON, press F7. In a drawing app (e.g., MS Paint)
+   press and hold the left button, draw a shape, then release. Press F7.
+   **Expect**: a single drag row appears (visually badged "drag"), with
+   `startClickButton` set to Left; NOT a click at the start point; no standalone
+   click row for the drag.
+3. **Drag replay**: replay the recorded sequence over Paint with a fresh brush.
+   **Expect**: the cursor traces the recorded shape while the button is held the
+   whole way, reproducing the drawing (FR-024a); pressing F12 mid-drag stops it and
+   the button is released (no stuck button).
+4. **Plain move stays intact**: verify the plain move-then-click rows from step 1
+   still replay as before (no press at the start of a non-drag move).
 
 ### 5. Profiles save/load/reload (US4 / SC-005, SC-006, SC-010)
 

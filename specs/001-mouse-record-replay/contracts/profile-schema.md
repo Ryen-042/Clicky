@@ -55,6 +55,7 @@ bump and migration notes.
       "speedMode": "RealTime",     // "Fixed" | "RealTime"
       "fixedSpeedPxPerSec": 500.0,
       "endClickButton": null,      // or a MouseButton string when segment closed on click
+      "startClickButton": null,    // or a MouseButton string for a drag: button held from path start through end
       "points": [
         { "x": 300, "y": 200, "tOffsetMs": 0 },
         { "x": 402, "y": 291, "tOffsetMs": 48 },
@@ -82,6 +83,10 @@ bump and migration notes.
 
 - Adding new optional fields with sane defaults = **non-breaking** (readers ignore
   unknown JSON properties by policy).
+- **`startClickButton` (v1.1)**: added as an optional Move-row field — non-breaking.
+  Older readers ignore it (rendering such a row as a plain move); current readers
+  treat a missing `startClickButton` as a plain non-drag move (backward compatible),
+  including when `endClickButton` is also absent.
 - Removing/renaming fields, changing enum value sets, or tightening validation =
   **breaking** → bump `schemaVersion`, keep v1 reader for migration window.
 - The `name` inside the file should match the filename; on mismatch the filename
