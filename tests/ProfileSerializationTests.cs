@@ -39,6 +39,7 @@ public sealed class ProfileSerializationTests : IDisposable
             SpeedMode = SpeedMode.Fixed,
             FixedSpeedPxPerSec = 1500,
             EndClickButton = MouseButton.Right,
+            StartClickButton = MouseButton.Left,
             Points =
             [
                 new PointSample(500, 300, 0),
@@ -96,6 +97,7 @@ public sealed class ProfileSerializationTests : IDisposable
         Assert.Equal(SpeedMode.Fixed, loadedMove.SpeedMode);
         Assert.Equal(1500, loadedMove.FixedSpeedPxPerSec);
         Assert.Equal(MouseButton.Right, loadedMove.EndClickButton);
+        Assert.Equal(MouseButton.Left, loadedMove.StartClickButton);
         Assert.Equal(3, loadedMove.Points.Count);
         Assert.Equal(new PointSample(650, 450, 90), loadedMove.Points[1]);
 
@@ -149,6 +151,25 @@ public sealed class ProfileSerializationTests : IDisposable
 
         Assert.False(result.Success);
         Assert.Contains("Unsupported schemaVersion 999", result.Error);
+    }
+
+    [Fact]
+    public void MoveRowWithoutDragFields_LoadsAsPlainMove()
+    {
+        Assert.True(_store.TrySave(MakeProfile("Legacy"), out string saveError), saveError);
+
+        string path = Path.Combine(_dir, "Legacy.json");
+        string json = File.ReadAllText(path)
+            .Replace("\"endClickButton\": null", "")
+            .Replace("\"startClickButton\": null", "");
+        File.WriteAllText(path, json);
+
+        var result = _store.Read("Legacy");
+        Assert.True(result.Success);
+        Assert.NotNull(result.Profile);
+        var move = Assert.IsType<MoveRow>(result.Profile.Rows[1]);
+        Assert.Null(move.EndClickButton);
+        Assert.Null(move.StartClickButton);
     }
 
     [Fact]

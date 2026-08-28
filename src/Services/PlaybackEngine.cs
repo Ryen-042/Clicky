@@ -166,7 +166,18 @@ public sealed class PlaybackEngine : IDisposable
                 break;
             }
             case MoveRow move:
-                _injector.SendPath(move.Points, move.SpeedMode, move.FixedSpeedPxPerSec, kill);
+                if (move.StartClickButton is { } startButton)
+                {
+                    _log.Info($"Playback MoveRow -> SendDrag: {move.Points.Count} pts, button={startButton}, "
+                        + $"mode={move.SpeedMode}, fixedSpeed={move.FixedSpeedPxPerSec}px/s.");
+                    _injector.SendDrag(startButton, move.Points, move.SpeedMode, move.FixedSpeedPxPerSec, kill);
+                }
+                else
+                {
+                    _log.Info($"Playback MoveRow -> SendPath: {move.Points.Count} pts, mode={move.SpeedMode}, "
+                        + $"fixedSpeed={move.FixedSpeedPxPerSec}px/s.");
+                    _injector.SendPath(move.Points, move.SpeedMode, move.FixedSpeedPxPerSec, kill);
+                }
                 break;
         }
     }

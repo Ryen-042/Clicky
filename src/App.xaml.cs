@@ -34,7 +34,7 @@ public partial class App : Application
         Log.Info($"Virtual desktop bounds: {bounds.Width}x{bounds.Height} at ({bounds.Left}, {bounds.Top}).");
 
         RunState = new RunStateService();
-        Injector = new InputInjector(Desktop);
+        Injector = new InputInjector(Desktop, Log);
         Engine = new PlaybackEngine(Injector, RunState, Desktop, Log);
         Capture = new InputCapture();
         Hotkeys = new HotkeyService();

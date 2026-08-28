@@ -20,6 +20,7 @@ public abstract class ActionRow
                 SpeedMode = m.SpeedMode,
                 FixedSpeedPxPerSec = m.FixedSpeedPxPerSec,
                 EndClickButton = m.EndClickButton,
+                StartClickButton = m.StartClickButton,
             },
             ClickRow c => new ClickRow
             {
@@ -69,6 +70,7 @@ public sealed class MoveRow : ActionRow
     public SpeedMode SpeedMode { get; set; } = SpeedMode.Fixed;
     public double FixedSpeedPxPerSec { get; set; } = 500;
     public MouseButton? EndClickButton { get; set; }
+    public MouseButton? StartClickButton { get; set; }
 
     public void SetEndpoint(int newX, int newY)
     {

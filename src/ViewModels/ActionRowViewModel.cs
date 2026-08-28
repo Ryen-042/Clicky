@@ -85,6 +85,8 @@ public sealed class ActionRowViewModel : ViewModelBase
 
     public bool HasEndClick => _row is MoveRow { EndClickButton: not null };
 
+    public bool HasStartClick => _row is MoveRow { StartClickButton: not null };
+
     public bool IsFixedSpeedActive => _row is MoveRow { SpeedMode: SpeedMode.Fixed };
 
     public SpeedMode SpeedMode
@@ -137,6 +139,7 @@ public sealed class ActionRowViewModel : ViewModelBase
         OnPropertyChanged(nameof(FixedSpeedPxPerSec));
         OnPropertyChanged(nameof(Button));
         OnPropertyChanged(nameof(HasEndClick));
+        OnPropertyChanged(nameof(HasStartClick));
     }
 
     private void SetCoordinate(string text, bool isX)

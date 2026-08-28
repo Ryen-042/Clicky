@@ -218,6 +218,7 @@ public sealed class ProfileStore
             SpeedMode = dto.SpeedMode,
             FixedSpeedPxPerSec = dto.FixedSpeedPxPerSec,
             EndClickButton = dto.EndClickButton,
+            StartClickButton = dto.StartClickButton,
             Points = dto.Points?
                 .Select(p => new PointSample(p.X, p.Y, p.TOffsetMs))
                 .ToList() ?? new List<PointSample>(),
@@ -308,6 +309,7 @@ public sealed class ProfileStore
                             SpeedMode = m.SpeedMode,
                             FixedSpeedPxPerSec = m.FixedSpeedPxPerSec,
                             EndClickButton = m.EndClickButton,
+                            StartClickButton = m.StartClickButton,
                             Points = m.Points.Select(p => new PointSampleFileDto
                             {
                                 X = p.X,
@@ -379,6 +381,7 @@ public sealed class MoveRowDto : RowFileDto
     public SpeedMode SpeedMode { get; set; } = SpeedMode.Fixed;
     public double FixedSpeedPxPerSec { get; set; } = 500;
     public MouseButton? EndClickButton { get; set; }
+    public MouseButton? StartClickButton { get; set; }
     public List<PointSampleFileDto>? Points { get; set; }
 }
 

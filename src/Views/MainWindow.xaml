@@ -191,6 +191,8 @@
                                                    Foreground="#B26A00" Visibility="Collapsed"/>
                                         <TextBlock x:Name="EndClickBadge" Text="+ click at end" FontSize="10"
                                                    Foreground="#555" Visibility="Collapsed"/>
+                                        <TextBlock x:Name="StartDragBadge" Text="drag (hold from start)" FontSize="10"
+                                                   Foreground="#555" Visibility="Collapsed"/>
                                     </StackPanel>
 
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
@@ -240,6 +242,9 @@
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding HasEndClick}" Value="True">
                                     <Setter TargetName="EndClickBadge" Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding HasStartClick}" Value="True">
+                                    <Setter TargetName="StartDragBadge" Property="Visibility" Value="Visible"/>
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding IsClick}" Value="True">
                                     <Setter TargetName="ButtonCombo" Property="Visibility" Value="Visible"/>

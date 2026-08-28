@@ -10,6 +10,8 @@ public interface IInputInjector
     void MoveTo(int x, int y);
     void SendPath(IReadOnlyList<PointSample> points, SpeedMode mode, double fixedSpeedPxPerSec,
         CancellationToken kill);
+    void SendDrag(MouseButton button, IReadOnlyList<PointSample> points, SpeedMode mode,
+        double fixedSpeedPxPerSec, CancellationToken kill);
 }
 
 public sealed class InputInjector : IInputInjector
@@ -32,10 +34,12 @@ public sealed class InputInjector : IInputInjector
     private const double SliceSeconds = 0.016;
 
     private readonly IVirtualDesktopMetrics _desktop;
+    private readonly LogService _log;
 
-    public InputInjector(IVirtualDesktopMetrics desktop)
+    public InputInjector(IVirtualDesktopMetrics desktop, LogService? log = null)
     {
         _desktop = desktop;
+        _log = log ?? new LogService();
     }
 
     public void Click(MouseButton button, int x, int y)
@@ -66,17 +70,53 @@ public sealed class InputInjector : IInputInjector
         if (points.Count == 0)
             return;
         if (mode == SpeedMode.RealTime)
-            SendPathRealTime(points, kill);
+            SendPathRealTime(points, kill, MoveTo);
         else
-            SendPathFixed(points, fixedSpeedPxPerSec, kill);
+            SendPathFixed(points, fixedSpeedPxPerSec, kill, MoveTo);
 
         if (!kill.IsCancellationRequested)
             MoveTo(points[^1].X, points[^1].Y);
     }
 
-    private void SendPathFixed(IReadOnlyList<PointSample> points, double speedPxPerSec, CancellationToken kill)
+    public void SendDrag(MouseButton button, IReadOnlyList<PointSample> points, SpeedMode mode,
+        double fixedSpeedPxPerSec, CancellationToken kill)
+    {
+        if (points.Count == 0)
+        {
+            _log.Info($"SendDrag {button}: empty path, no-op.");
+            return;
+        }
+        _log.Info($"SendDrag {button} start: {points.Count} pts, mode={mode}, fixedSpeed={fixedSpeedPxPerSec}px/s, "
+            + $"first=({points[0].X},{points[0].Y}), last=({points[^1].X},{points[^1].Y}).");
+        MoveTo(points[0].X, points[0].Y);
+        _log.Info("SendDrag mouse down.");
+        SendMouseButton(button, down: true);
+        try
+        {
+            // Moves during a held button must be INJECTED mouse-move events (not
+            // SetCursorPos teleports) so the target receives WM_MOUSEMOVE with the
+            // button held — otherwise Paint registers only a press at the origin.
+            if (mode == SpeedMode.RealTime)
+                SendPathRealTime(points, kill, DragMoveTo);
+            else
+                SendPathFixed(points, fixedSpeedPxPerSec, kill, DragMoveTo);
+
+            if (!kill.IsCancellationRequested)
+                DragMoveTo(points[^1].X, points[^1].Y);
+        }
+        finally
+        {
+            // Never leave a mouse button physically held, even mid-path on kill/abort.
+            SendMouseButton(button, down: false);
+            _log.Info("SendDrag mouse up.");
+        }
+    }
+
+    private void SendPathFixed(IReadOnlyList<PointSample> points, double speedPxPerSec, CancellationToken kill,
+        Action<int, int> moveTo)
     {
         double stepDistance = Math.Max(1, speedPxPerSec * SliceSeconds);
+        int issued = 0;
 
         for (int i = 1; i < points.Count && !kill.IsCancellationRequested; i++)
         {
@@ -92,25 +132,83 @@ public sealed class InputInjector : IInputInjector
             for (int s = 1; s <= steps && !kill.IsCancellationRequested; s++)
             {
                 double t = (double)s / steps;
-                MoveTo(
+                moveTo(
                     (int)Math.Round(from.X + dx * t),
                     (int)Math.Round(from.Y + dy * t));
+                issued++;
                 if (!Wait((int)(SliceSeconds * 1000), kill))
-                    return;
+                    break;
             }
         }
+        _log.Info($"SendPathFixed finished: {issued} move steps issued.");
     }
 
-    private void SendPathRealTime(IReadOnlyList<PointSample> points, CancellationToken kill)
+    private void SendPathRealTime(IReadOnlyList<PointSample> points, CancellationToken kill,
+        Action<int, int> moveTo)
     {
-        MoveTo(points[0].X, points[0].Y);
+        moveTo(points[0].X, points[0].Y);
+        int issued = 0;
         for (int i = 1; i < points.Count && !kill.IsCancellationRequested; i++)
         {
             int waitMs = points[i].TOffsetMs - points[i - 1].TOffsetMs;
             if (waitMs > 0 && !Wait(waitMs, kill))
                 return;
-            MoveTo(points[i].X, points[i].Y);
+            moveTo(points[i].X, points[i].Y);
+            issued++;
         }
+        _log.Info($"SendPathRealTime finished: {issued} move steps issued.");
+    }
+
+    private void DragMoveTo(int x, int y)
+    {
+        if (!GetCursorPos(out var cur))
+        {
+            SetCursorPos(x, y);
+            return;
+        }
+
+        // Send an injected relative move (carries the held-button drag to the target
+        // window, unlike SetCursorPos which only teleports). Pointer acceleration or
+        // the async nature of SendInput can land the cursor short, so steer to the
+        // exact target and correct until it converges.
+        SendRelativeMove(x - cur.X, y - cur.Y);
+        for (int attempt = 0; attempt < 20; attempt++)
+        {
+            if (GetCursorPos(out var after) && after.X == x && after.Y == y)
+                return;
+            Thread.Sleep(2);
+            if (GetCursorPos(out var now))
+            {
+                int ex = x - now.X;
+                int ey = y - now.Y;
+                if (ex != 0 || ey != 0)
+                    SendRelativeMove(ex, ey);
+                else
+                    return;
+            }
+        }
+    }
+
+    private static void SendRelativeMove(int dx, int dy)
+    {
+        if (dx == 0 && dy == 0)
+            return;
+        Send(new INPUT
+        {
+            type = INPUT_MOUSE,
+            U = new InputUnion
+            {
+                mi = new MOUSEINPUT
+                {
+                    dx = dx,
+                    dy = dy,
+                    mouseData = 0,
+                    dwFlags = MOUSEEVENTF_MOVE,
+                    time = 0,
+                    dwExtraInfo = UIntPtr.Zero,
+                },
+            },
+        });
     }
 
     internal static bool Wait(int milliseconds, CancellationToken kill)
@@ -209,6 +307,17 @@ public sealed class InputInjector : IInputInjector
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetCursorPos(int x, int y);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorPos(out POINT point);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
+    {
+        public int X;
+        public int Y;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct INPUT

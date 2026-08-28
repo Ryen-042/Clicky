@@ -34,6 +34,8 @@ public class MainViewModel : ViewModelBase
     private long _segmentStartMs;
     private long _recordSession;
     private readonly List<PointSample> _segment = new();
+    private CapturedClick? _pendingGesture;
+    private MoveRow? _closedLeadingMove;
 
     public MainViewModel(
         RunStateService runState,
@@ -85,6 +87,8 @@ public class MainViewModel : ViewModelBase
 
         _capture.ClickObserved += click => Application.Current?.Dispatcher.BeginInvoke(() => OnCapturedClick(click));
         _capture.MoveSampled += delta => Application.Current?.Dispatcher.BeginInvoke(() => OnMovesSampled(delta));
+        _capture.GestureDownObserved += down => Application.Current?.Dispatcher.BeginInvoke(() => OnGestureDown(down));
+        _capture.GestureUpObserved += up => Application.Current?.Dispatcher.BeginInvoke(() => OnGestureUp(up));
 
         _elevation.ElevationStateChanged += () =>
             Application.Current?.Dispatcher.BeginInvoke(UpdateElevationBanner);
@@ -219,6 +223,7 @@ public class MainViewModel : ViewModelBase
         _recording = true;
         _recordSession++;
         ResetOpenSegment();
+        ResetCaptureGestureState();
         RefreshCaptureUi();
         _log.Info($"Recording started — MovementOn={MovementOn}, kind={kind}.");
         StatusMessage = MovementOn
@@ -236,9 +241,11 @@ public class MainViewModel : ViewModelBase
         {
             _recording = false;
             ResetOpenSegment();
+            ResetCaptureGestureState();
             RefreshCaptureUi();
             return;
         }
+        ResetCaptureGestureState();
         RefreshCaptureUi();
     }
 
@@ -272,6 +279,24 @@ public class MainViewModel : ViewModelBase
     {
         if (session != _recordSession || !_recording)
             return;
+        // Resolve any gesture still being held when recording stopped as a static
+        // click so the leading move (if any) and the press are not dropped.
+        if (_pendingGesture is { } pending)
+        {
+            if (_closedLeadingMove is { } lead)
+                lead.EndClickButton = pending.Button;
+            _closedLeadingMove = null;
+            _pendingGesture = null;
+            ResetOpenSegment();
+            Rows.Add(new ActionRowViewModel(new ClickRow
+            {
+                X = pending.X,
+                Y = pending.Y,
+                DelayMs = 0,
+                Button = pending.Button,
+                Origin = RowOrigin.Recorded,
+            }, this));
+        }
         CloseOpenSegmentIntoRow(endClick: null);
         _recording = false;
         ResetOpenSegment();
@@ -294,7 +319,7 @@ public class MainViewModel : ViewModelBase
 
     private void AppendRecordedClick(CapturedClick click)
     {
-        bool closedSegment = CloseOpenSegmentIntoRow(click.Button);
+        var closedMove = CloseOpenSegmentIntoRow(click.Button);
         var row = new ClickRow
         {
             X = click.X,
@@ -304,9 +329,56 @@ public class MainViewModel : ViewModelBase
             Origin = RowOrigin.Recorded,
         };
         Rows.Add(new ActionRowViewModel(row, this));
-        StatusMessage = closedSegment
+        StatusMessage = closedMove is not null
             ? $"Recorded move + click ({click.X}, {click.Y})."
             : $"Recorded click ({click.X}, {click.Y}).";
+    }
+
+    public void OnGestureDown(CapturedClick down)
+    {
+        if (!_recording)
+            return;
+        // Close any open pre-gesture movement into a plain move. If the gesture
+        // turns out to be a static click we tag it as an end-click later, which
+        // preserves the existing move-then-click representation exactly.
+        _closedLeadingMove = CloseOpenSegmentIntoRow(endClick: null);
+        _pendingGesture = down;
+    }
+
+    public void OnGestureUp(CapturedGesture gesture)
+    {
+        if (!_recording || _pendingGesture is not { } down)
+        {
+            _pendingGesture = null;
+            _closedLeadingMove = null;
+            return;
+        }
+        _pendingGesture = null;
+
+        if (gesture.HadMove)
+        {
+            // Real drag: close the open held-movement path as a MoveRow that holds
+            // the button from its start through to its end. No standalone click row.
+            CloseOpenSegmentIntoDrag(gesture.Button);
+            _closedLeadingMove = null;
+            return;
+        }
+
+        // Static click: tag the leading move as ending with a click and emit the
+        // click row at the press point, matching the existing move-then-click output.
+        if (_closedLeadingMove is { } lead)
+            lead.EndClickButton = gesture.Button;
+        _closedLeadingMove = null;
+        ResetOpenSegment();
+        Rows.Add(new ActionRowViewModel(new ClickRow
+        {
+            X = down.X,
+            Y = down.Y,
+            DelayMs = 0,
+            Button = gesture.Button,
+            Origin = RowOrigin.Recorded,
+        }, this));
+        StatusMessage = $"Recorded click ({down.X}, {down.Y}).";
     }
 
     public void OnMovesSampled(MoveSegmentDelta delta)
@@ -329,12 +401,12 @@ public class MainViewModel : ViewModelBase
         }
     }
 
-    private bool CloseOpenSegmentIntoRow(MouseButton? endClick)
+    private MoveRow? CloseOpenSegmentIntoRow(MouseButton? endClick)
     {
         if (!_segmentOpen || _segment.Count < 2)
         {
             ResetOpenSegment();
-            return false;
+            return null;
         }
         var last = _segment[^1];
         var move = new MoveRow
@@ -351,13 +423,43 @@ public class MainViewModel : ViewModelBase
         _log.Info($"Movement row added — {_segment.Count} points, endClick={endClick?.ToString() ?? "none"}.");
         Rows.Add(new ActionRowViewModel(move, this));
         ResetOpenSegment();
-        return true;
+        return move;
+    }
+
+    private void CloseOpenSegmentIntoDrag(MouseButton button)
+    {
+        if (!_segmentOpen || _segment.Count < 2)
+        {
+            ResetOpenSegment();
+            return;
+        }
+        var last = _segment[^1];
+        var move = new MoveRow
+        {
+            Points = _segment.ToList(),
+            X = last.X,
+            Y = last.Y,
+            DelayMs = 0,
+            SpeedMode = SpeedMode.Fixed,
+            FixedSpeedPxPerSec = 500,
+            StartClickButton = button,
+            Origin = RowOrigin.Recorded,
+        };
+        _log.Info($"Drag row added — {_segment.Count} points, startClick={button}.");
+        Rows.Add(new ActionRowViewModel(move, this));
+        ResetOpenSegment();
     }
 
     private void ResetOpenSegment()
     {
         _segmentOpen = false;
         _segment.Clear();
+    }
+
+    private void ResetCaptureGestureState()
+    {
+        _pendingGesture = null;
+        _closedLeadingMove = null;
     }
 
     // ------------------------------------------------------------------- runs
