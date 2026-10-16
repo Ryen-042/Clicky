@@ -29,10 +29,16 @@ public class MainViewModel : ViewModelBase
     private bool _picking;
     private bool _recording;
     private bool _movementOn;
+    private bool _showPositions;
+    private bool _renumberPending;
     private bool _abortWatchArmed;
     private bool _segmentOpen;
     private long _segmentStartMs;
     private long _recordSession;
+    private long _lastEndMs = -1;
+    private bool _recordingMovement;
+    private bool _trimPauses;
+    private int _trimPauseMaxMs = 500;
     private readonly List<PointSample> _segment = new();
     private CapturedClick? _pendingGesture;
     private MoveRow? _closedLeadingMove;
@@ -60,6 +66,7 @@ public class MainViewModel : ViewModelBase
         {
             OnPropertyChanged(nameof(HasRows));
             OnPropertyChanged(nameof(RowCountText));
+            ScheduleRenumber();
             // Deferred: a synchronous InvalidateRequerySuggested here runs command
             // queries re-entrantly inside the CollectionChanged dispatch, which can
             // desync the ItemsControl container generator (see log 2026-08-22).
@@ -67,9 +74,9 @@ public class MainViewModel : ViewModelBase
                 () => CommandManager.InvalidateRequerySuggested());
         };
 
-        PickPositionCommand = new RelayCommand(TogglePickPosition, () => IsCaptureAvailable);
-        RecordToggleCommand = new RelayCommand(ToggleRecording, () => IsCaptureAvailable);
-        StartRunCommand = new RelayCommand(TryStartRun);
+        PickPositionCommand = new RelayCommand(TogglePickPosition, () => IsCaptureAvailable && (_picking || !_engine.IsRunning));
+        RecordToggleCommand = new RelayCommand(ToggleRecording, () => IsCaptureAvailable && (_recording || !_engine.IsRunning));
+        StartRunCommand = new RelayCommand(TryStartRun, () => !_recording && !_picking);
         StopRunCommand = new RelayCommand(RequestGracefulStop);
         KillRunCommand = new RelayCommand(KillRun);
         SaveProfileAsCommand = new RelayCommand(SaveSequenceAs);
@@ -82,6 +89,7 @@ public class MainViewModel : ViewModelBase
             UpdatePhaseDisplay(phase);
             if (phase == RunPhase.Idle)
                 DisarmAbortWatch();
+            CommandManager.InvalidateRequerySuggested();
         });
         UpdatePhaseDisplay(_runState.Current);
 
@@ -103,6 +111,22 @@ public class MainViewModel : ViewModelBase
     public Func<string, string?>? ProfileNamePrompt { get; set; }
 
     public static RunMode[] RunModes { get; } = [RunMode.Cycles, RunMode.Duration, RunMode.Infinite];
+
+    // Row numbers ("#" column) match the numbers drawn by the positions overlay. Coalesced
+    // into one deferred pass so bulk loads stay linear and item notifications never fire
+    // inside the CollectionChanged dispatch.
+    private void ScheduleRenumber()
+    {
+        if (_renumberPending)
+            return;
+        _renumberPending = true;
+        Application.Current?.Dispatcher.BeginInvoke(() =>
+        {
+            _renumberPending = false;
+            for (int i = 0; i < Rows.Count; i++)
+                Rows[i].Number = i + 1;
+        });
+    }
 
     public bool HasRows => Rows.Count > 0;
 
@@ -188,6 +212,12 @@ public class MainViewModel : ViewModelBase
             EndPickSession(cancelledByUser: true);
             return;
         }
+        if (_engine.IsRunning)
+        {
+            StatusMessage = "Pick is unavailable while a run is active (stop or kill it first).";
+            return;
+        }
+        DisarmAbortWatch();
         CancelRecording();
         if (!TryStartCapture(CaptureKind.PickPosition))
             return;
@@ -216,12 +246,24 @@ public class MainViewModel : ViewModelBase
             StopRecording();
             return;
         }
-        EndPickSession(cancelledByUser: true);
+        if (_engine.IsRunning)
+        {
+            // Recording during playback would capture the user's reaction to the run and
+            // fight over the shared mouse hook (abort watch), so it is refused outright.
+            StatusMessage = "Recording is unavailable while a run is active (stop or kill it first).";
+            _log.Warn("Record toggle ignored: a run is active.");
+            return;
+        }
+        DisarmAbortWatch();
+        if (_picking)
+            EndPickSession(cancelledByUser: true);
         var kind = MovementOn ? CaptureKind.RecordMovement : CaptureKind.RecordClicksOnly;
         if (!TryStartCapture(kind))
             return;
         _recording = true;
+        _recordingMovement = MovementOn;
         _recordSession++;
+        _lastEndMs = -1;
         ResetOpenSegment();
         ResetCaptureGestureState();
         RefreshCaptureUi();
@@ -233,20 +275,34 @@ public class MainViewModel : ViewModelBase
 
     public void ToggleMovement() => MovementOn = !MovementOn;
 
+    public void ToggleShowPositions() => ShowPositions = !ShowPositions;
+
     private void RestartRecordingSession()
     {
+        long session = _recordSession;
+        // Stopping flushes buffered samples to the dispatcher queue; the switch itself is
+        // queued behind them so the open segment/gesture is closed with its full tail
+        // before the capture kind changes (otherwise old points would bleed into the next
+        // segment, or be dropped).
         try { _capture.Stop(); } catch { }
-        var kind = MovementOn ? CaptureKind.RecordMovement : CaptureKind.RecordClicksOnly;
-        if (!TryStartCapture(kind))
+        Application.Current?.Dispatcher.BeginInvoke(() =>
         {
-            _recording = false;
-            ResetOpenSegment();
+            if (!_recording || session != _recordSession)
+                return;
+            FlushOpenState();
+            var kind = MovementOn ? CaptureKind.RecordMovement : CaptureKind.RecordClicksOnly;
+            if (!TryStartCapture(kind))
+            {
+                _recording = false;
+                ResetOpenSegment();
+                ResetCaptureGestureState();
+                RefreshCaptureUi();
+                return;
+            }
+            _recordingMovement = MovementOn;
             ResetCaptureGestureState();
             RefreshCaptureUi();
-            return;
-        }
-        ResetCaptureGestureState();
-        RefreshCaptureUi();
+        });
     }
 
     private void StopRecording()
@@ -279,28 +335,29 @@ public class MainViewModel : ViewModelBase
     {
         if (session != _recordSession || !_recording)
             return;
-        // Resolve any gesture still being held when recording stopped as a static
-        // click so the leading move (if any) and the press are not dropped.
-        if (_pendingGesture is { } pending)
-        {
-            if (_closedLeadingMove is { } lead)
-                lead.EndClickButton = pending.Button;
-            _closedLeadingMove = null;
-            _pendingGesture = null;
-            ResetOpenSegment();
-            Rows.Add(new ActionRowViewModel(new ClickRow
-            {
-                X = pending.X,
-                Y = pending.Y,
-                DelayMs = 0,
-                Button = pending.Button,
-                Origin = RowOrigin.Recorded,
-            }, this));
-        }
-        CloseOpenSegmentIntoRow(endClick: null);
+        FlushOpenState();
         _recording = false;
         ResetOpenSegment();
         RefreshCaptureUi();
+    }
+
+    // Resolves whatever is still open (a held gesture and/or an unfinished movement
+    // segment) into rows, so neither the press nor the recorded path is dropped.
+    private void FlushOpenState()
+    {
+        if (_pendingGesture is { } pending)
+        {
+            _pendingGesture = null;
+            var lead = _closedLeadingMove;
+            _closedLeadingMove = null;
+            long endMs = _segmentOpen && _segment.Count > 0
+                ? _segmentStartMs + _segment[^1].TOffsetMs
+                : pending.TimestampMs;
+            var lastPoint = _segment.Count > 0 ? _segment[^1] : new PointSample(pending.X, pending.Y, 0);
+            if (!TryAddDragRow(pending, lastPoint.X, lastPoint.Y, endMs))
+                AddStaticClickRow(pending, lead, endMs);
+        }
+        CloseOpenSegmentIntoRow(endClick: null);
     }
 
     public void OnCapturedClick(CapturedClick click)
@@ -324,7 +381,7 @@ public class MainViewModel : ViewModelBase
         {
             X = click.X,
             Y = click.Y,
-            DelayMs = 0,
+            DelayMs = TakeDelay(click.TimestampMs, click.TimestampMs),
             Button = click.Button,
             Origin = RowOrigin.Recorded,
         };
@@ -355,37 +412,86 @@ public class MainViewModel : ViewModelBase
         }
         _pendingGesture = null;
 
-        if (gesture.HadMove)
-        {
-            // Real drag: close the open held-movement path as a MoveRow that holds
-            // the button from its start through to its end. No standalone click row.
-            CloseOpenSegmentIntoDrag(gesture.Button);
-            _closedLeadingMove = null;
+        long upMs = gesture.UpTimestampMs > 0 ? gesture.UpTimestampMs : down.TimestampMs;
+        var lead = _closedLeadingMove;
+        _closedLeadingMove = null;
+
+        // Real drag: a MoveRow that holds the button from the press point through to the
+        // release point. No standalone click row.
+        if (gesture.HadMove && TryAddDragRow(down, gesture.UpX, gesture.UpY, upMs))
             return;
-        }
 
         // Static click: tag the leading move as ending with a click and emit the
         // click row at the press point, matching the existing move-then-click output.
-        if (_closedLeadingMove is { } lead)
-            lead.EndClickButton = gesture.Button;
-        _closedLeadingMove = null;
+        AddStaticClickRow(down, lead, upMs);
+    }
+
+    private void AddStaticClickRow(CapturedClick down, MoveRow? leadingMove, long endMs)
+    {
+        if (leadingMove is not null)
+            leadingMove.EndClickButton = down.Button;
         ResetOpenSegment();
         Rows.Add(new ActionRowViewModel(new ClickRow
         {
             X = down.X,
             Y = down.Y,
-            DelayMs = 0,
-            Button = gesture.Button,
+            DelayMs = TakeDelay(down.TimestampMs, endMs),
+            Button = down.Button,
             Origin = RowOrigin.Recorded,
         }, this));
         StatusMessage = $"Recorded click ({down.X}, {down.Y}).";
     }
 
+    // Milliseconds of idle time between the end of the previous recorded action and the
+    // start of this one (0 for the first). Keeps replays at the recorded pace.
+    private int TakeDelay(long startMs, long endMs)
+    {
+        int delay = _lastEndMs < 0
+            ? 0
+            : (int)Math.Clamp(startMs - _lastEndMs, 0, ActionRow.MaxDelayMs);
+        _lastEndMs = Math.Max(endMs, startMs);
+        return ApplyPauseTrim(delay);
+    }
+
+    /// <summary>Caps a recorded pause at <paramref name="maxPauseMs"/> when trimming is on.</summary>
+    internal static int ApplyPauseTrim(int delayMs, bool trim, int maxPauseMs)
+        => trim ? Math.Min(delayMs, Math.Max(0, maxPauseMs)) : delayMs;
+
+    private int ApplyPauseTrim(int delayMs) => ApplyPauseTrim(delayMs, _trimPauses, _trimPauseMaxMs);
+
+    // ------------------------------------------------------- recording options
+
+    /// <summary>When on, pauses longer than the cap are shortened to the cap while recording.</summary>
+    public bool TrimPauses
+    {
+        get => _trimPauses;
+        set
+        {
+            if (SetProperty(ref _trimPauses, value))
+                StatusMessage = value
+                    ? $"Trim pauses ON — recorded pauses are capped at {_trimPauseMaxMs} ms."
+                    : "Trim pauses OFF — recordings keep their real timing.";
+        }
+    }
+
+    public string TrimPauseMaxText
+    {
+        get => _trimPauseMaxMs.ToString();
+        set
+        {
+            if (int.TryParse(value, out int parsed) && parsed >= 0 && parsed <= ActionRow.MaxDelayMs)
+                _trimPauseMaxMs = parsed;
+            else
+                StatusMessage = $"Max pause must be a whole number between 0 and {ActionRow.MaxDelayMs} ms.";
+            OnPropertyChanged();
+        }
+    }
+
     public void OnMovesSampled(MoveSegmentDelta delta)
     {
-        if (!_recording || !MovementOn)
+        if (!_recording || !_recordingMovement)
         {
-            _log.Info($"Move samples dropped — recording={_recording}, movementOn={MovementOn}, batch={delta.Points.Count}.");
+            _log.Info($"Move samples dropped — recording={_recording}, movementOn={_recordingMovement}, batch={delta.Points.Count}.");
             return;
         }
         foreach (var sample in delta.Points)
@@ -414,7 +520,7 @@ public class MainViewModel : ViewModelBase
             Points = _segment.ToList(),
             X = last.X,
             Y = last.Y,
-            DelayMs = 0,
+            DelayMs = TakeDelay(_segmentStartMs, _segmentStartMs + last.TOffsetMs),
             SpeedMode = SpeedMode.Fixed,
             FixedSpeedPxPerSec = 500,
             EndClickButton = endClick,
@@ -426,28 +532,43 @@ public class MainViewModel : ViewModelBase
         return move;
     }
 
-    private void CloseOpenSegmentIntoDrag(MouseButton button)
+    // Builds the held-button path press -> sampled movement -> release so the replayed
+    // drag grabs exactly where the user pressed and lets go exactly where they released
+    // (the throttled movement samples alone would start/end a few pixels off).
+    private bool TryAddDragRow(CapturedClick down, int upX, int upY, long upMs)
     {
-        if (!_segmentOpen || _segment.Count < 2)
+        var points = new List<PointSample> { new(down.X, down.Y, 0) };
+        if (_segmentOpen)
         {
-            ResetOpenSegment();
-            return;
+            foreach (var sample in _segment)
+            {
+                int offset = (int)Math.Max(points[^1].TOffsetMs, _segmentStartMs + sample.TOffsetMs - down.TimestampMs);
+                if (sample.X != points[^1].X || sample.Y != points[^1].Y)
+                    points.Add(new PointSample(sample.X, sample.Y, offset));
+            }
         }
-        var last = _segment[^1];
+        int endOffset = (int)Math.Max(points[^1].TOffsetMs, upMs - down.TimestampMs);
+        if (upX != points[^1].X || upY != points[^1].Y)
+            points.Add(new PointSample(upX, upY, endOffset));
+        ResetOpenSegment();
+        if (points.Count < 2)
+            return false;
+
+        var last = points[^1];
         var move = new MoveRow
         {
-            Points = _segment.ToList(),
+            Points = points,
             X = last.X,
             Y = last.Y,
-            DelayMs = 0,
+            DelayMs = TakeDelay(down.TimestampMs, down.TimestampMs + last.TOffsetMs),
             SpeedMode = SpeedMode.Fixed,
             FixedSpeedPxPerSec = 500,
-            StartClickButton = button,
+            StartClickButton = down.Button,
             Origin = RowOrigin.Recorded,
         };
-        _log.Info($"Drag row added — {_segment.Count} points, startClick={button}.");
+        _log.Info($"Drag row added — {points.Count} points, startClick={down.Button}.");
         Rows.Add(new ActionRowViewModel(move, this));
-        ResetOpenSegment();
+        return true;
     }
 
     private void ResetOpenSegment()
@@ -471,6 +592,11 @@ public class MainViewModel : ViewModelBase
             StatusMessage = "Start ignored — a run is already active (stop or kill first).";
             return;
         }
+        if (_recording || _picking)
+        {
+            StatusMessage = "Cannot start: finish recording/picking first.";
+            return;
+        }
         if (Rows.Count == 0)
         {
             StatusMessage = "Cannot start: the sequence is empty. Pick or record some rows first.";
@@ -484,12 +610,26 @@ public class MainViewModel : ViewModelBase
             _log.Warn("Run start refused: " + settingsProblems[0]);
             return;
         }
-        var humanizationProblems = _editor.Humanization.Validate();
+        var humanizationProblems = _editor.Humanization.ValidateEnabled();
         if (humanizationProblems.Count > 0)
         {
             StatusMessage = "Cannot start: " + humanizationProblems[0];
             _log.Warn("Run start refused: " + humanizationProblems[0]);
             return;
+        }
+
+        // The desktop layout may have changed since the rows were created/loaded
+        // (monitor unplugged, resolution change), so re-check every row before moving the mouse.
+        var bounds = _desktop.PhysicalBounds;
+        for (int i = 0; i < Rows.Count; i++)
+        {
+            var rowProblems = Rows[i].Row.Validate(bounds);
+            if (rowProblems.Count > 0)
+            {
+                StatusMessage = $"Cannot start: row {i + 1} — {rowProblems[0]}";
+                _log.Warn($"Run start refused: row {i + 1} — {rowProblems[0]}");
+                return;
+            }
         }
 
         var plan = new SequencePlan(
@@ -502,7 +642,9 @@ public class MainViewModel : ViewModelBase
 
         StatusMessage = $"Run started ({DescribeMode(_editor.RunSettings.Mode)}).";
         ArmAbortWatchIfConfigured(_editor.RunSettings.AbortOnManualMove);
-    }    public void RequestGracefulStop()
+    }
+
+    public void RequestGracefulStop()
     {
         if (!_engine.IsRunning)
         {
@@ -953,6 +1095,9 @@ public class MainViewModel : ViewModelBase
             case HotkeyId.MovementToggle:
                 ToggleMovement();
                 break;
+            case HotkeyId.ShowPositions:
+                ToggleShowPositions();
+                break;
             case HotkeyId.StartRun:
                 TryStartRun();
                 break;
@@ -990,17 +1135,11 @@ public class MainViewModel : ViewModelBase
         private set => SetProperty(ref _phaseBrush, value);
     }
 
-    public bool IsPicking
-    {
-        get => _picking;
-        private set => SetProperty(ref _picking, value);
-    }
+    // Backed directly by the session fields; RefreshCaptureUi() raises the change
+    // notifications (a SetProperty on the same field would never see a difference).
+    public bool IsPicking => _picking;
 
-    public bool IsRecording
-    {
-        get => _recording;
-        private set => SetProperty(ref _recording, value);
-    }
+    public bool IsRecording => _recording;
 
     public bool MovementOn
     {
@@ -1025,6 +1164,20 @@ public class MainViewModel : ViewModelBase
                     ? "Movement capture ON — applies to the next recording."
                     : "Movement capture OFF.";
             }
+        }
+    }
+
+    /// <summary>Draws every row on screen at its real position, numbered in run order.</summary>
+    public bool ShowPositions
+    {
+        get => _showPositions;
+        set
+        {
+            if (!SetProperty(ref _showPositions, value))
+                return;
+            StatusMessage = value
+                ? "Positions overlay ON — rows are numbered in run order (F11 hides)."
+                : "Positions overlay OFF.";
         }
     }
 
@@ -1101,8 +1254,8 @@ public class MainViewModel : ViewModelBase
 
     private void RefreshCaptureUi()
     {
-        IsPicking = _picking;
-        IsRecording = _recording;
+        OnPropertyChanged(nameof(IsPicking));
+        OnPropertyChanged(nameof(IsRecording));
     }
 
     // --------------------------------------------------------------- parsing

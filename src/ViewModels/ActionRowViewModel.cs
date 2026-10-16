@@ -34,6 +34,15 @@ public sealed class ActionRowViewModel : ViewModelBase
     }
 
     public ActionRow Row => _row;
+
+    /// <summary>1-based position in the sequence (shown in the "#" column and on the overlay).</summary>
+    public int Number
+    {
+        get => _number;
+        set => SetProperty(ref _number, value);
+    }
+
+    private int _number;
     public Guid Id => _row.Id;
     public ActionType Type => _row.Type;
     public RowOrigin Origin => _row.Origin;

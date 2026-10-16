@@ -82,21 +82,23 @@ public sealed class MoveRow : ActionRow
         }
 
         var last = Points[^1];
+        int shiftX = newX - last.X;
+        int shiftY = newY - last.Y;
         Points[^1] = last with { X = newX, Y = newY };
 
-        if (Points.Count > 2 && last.TOffsetMs > 0)
+        // Shift intermediate points by a share of the endpoint's move that grows along
+        // the path. The start stays put and the recorded shape (curves, wiggles) is
+        // kept instead of being flattened into a straight line.
+        for (int i = 1; i < Points.Count - 1; i++)
         {
-            var first = Points[0];
-            int maxOffset = last.TOffsetMs;
-            for (int i = 1; i < Points.Count - 1; i++)
+            double fraction = last.TOffsetMs > 0
+                ? (double)Points[i].TOffsetMs / last.TOffsetMs
+                : (double)i / (Points.Count - 1);
+            Points[i] = Points[i] with
             {
-                double fraction = (double)Points[i].TOffsetMs / maxOffset;
-                Points[i] = Points[i] with
-                {
-                    X = (int)Math.Round(first.X + (newX - first.X) * fraction),
-                    Y = (int)Math.Round(first.Y + (newY - first.Y) * fraction),
-                };
-            }
+                X = Points[i].X + (int)Math.Round(shiftX * fraction),
+                Y = Points[i].Y + (int)Math.Round(shiftY * fraction),
+            };
         }
 
         X = newX;

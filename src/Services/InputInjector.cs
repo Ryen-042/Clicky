@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
 using Clicky.Models;
@@ -116,6 +117,10 @@ public sealed class InputInjector : IInputInjector
         Action<int, int> moveTo)
     {
         double stepDistance = Math.Max(1, speedPxPerSec * SliceSeconds);
+        long sliceTicks = (long)(SliceSeconds * Stopwatch.Frequency);
+        // Steps are scheduled against one timeline for the whole path (not "sleep after
+        // each step"), so move time and sleep rounding never slow the effective speed.
+        long start = Stopwatch.GetTimestamp();
         int issued = 0;
 
         for (int i = 1; i < points.Count && !kill.IsCancellationRequested; i++)
@@ -129,15 +134,15 @@ public sealed class InputInjector : IInputInjector
                 continue;
 
             int steps = Math.Max(1, (int)Math.Ceiling(distance / stepDistance));
-            for (int s = 1; s <= steps && !kill.IsCancellationRequested; s++)
+            for (int s = 1; s <= steps; s++)
             {
                 double t = (double)s / steps;
                 moveTo(
                     (int)Math.Round(from.X + dx * t),
                     (int)Math.Round(from.Y + dy * t));
                 issued++;
-                if (!Wait((int)(SliceSeconds * 1000), kill))
-                    break;
+                if (!WaitUntil(start + issued * sliceTicks, kill))
+                    return;
             }
         }
         _log.Info($"SendPathFixed finished: {issued} move steps issued.");
@@ -147,16 +152,37 @@ public sealed class InputInjector : IInputInjector
         Action<int, int> moveTo)
     {
         moveTo(points[0].X, points[0].Y);
+        long start = Stopwatch.GetTimestamp();
         int issued = 0;
-        for (int i = 1; i < points.Count && !kill.IsCancellationRequested; i++)
+        for (int i = 1; i < points.Count; i++)
         {
-            int waitMs = points[i].TOffsetMs - points[i - 1].TOffsetMs;
-            if (waitMs > 0 && !Wait(waitMs, kill))
+            // Absolute schedule from the recording's own offsets: no drift, and a late
+            // step simply fires immediately so the path catches back up.
+            long target = start + points[i].TOffsetMs * Stopwatch.Frequency / 1000;
+            if (!WaitUntil(target, kill))
                 return;
             moveTo(points[i].X, points[i].Y);
             issued++;
         }
         _log.Info($"SendPathRealTime finished: {issued} move steps issued.");
+    }
+
+    /// <summary>Waits until the stopwatch reaches <paramref name="targetTicks"/>; false if killed.</summary>
+    internal static bool WaitUntil(long targetTicks, CancellationToken kill)
+    {
+        while (true)
+        {
+            if (kill.IsCancellationRequested)
+                return false;
+            long remaining = targetTicks - Stopwatch.GetTimestamp();
+            if (remaining <= 0)
+                return true;
+            double ms = remaining * 1000.0 / Stopwatch.Frequency;
+            if (ms > 2)
+                Thread.Sleep((int)Math.Min(ms - 1, 20));
+            else
+                Thread.Yield();
+        }
     }
 
     private void DragMoveTo(int x, int y)

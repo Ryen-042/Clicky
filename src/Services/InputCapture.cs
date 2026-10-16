@@ -18,7 +18,8 @@ public sealed record CapturedGesture(
     int UpX,
     int UpY,
     long DownTimestampMs,
-    bool HadMove);
+    bool HadMove,
+    long UpTimestampMs = 0);
 
 public interface IInputCapture
 {
@@ -48,6 +49,11 @@ public sealed class InputCapture : IInputCapture, IDisposable
     private const uint WM_XBUTTONDOWN = 0x020B;
     private const uint WM_XBUTTONUP = 0x020C;
 
+    // Abort-on-manual-move fires only for sustained physical movement (not a nudge of
+    // the desk or a single stray message), and only once per watch.
+    private const int AbortMoveMessageThreshold = 4;
+    private const long AbortMoveWindowMs = 300;
+
     private const long MinMoveSampleSpacingMs = 8;
     private const int MaxMoveBatchSize = 64;
 
@@ -63,6 +69,10 @@ public sealed class InputCapture : IInputCapture, IDisposable
     private long _moveHookMessages;
     private long _moveHookInjected;
     private long _moveSamplesEnqueued;
+
+    private int _abortMoveCount;
+    private long _abortWindowStartMs;
+    private bool _abortFired;
 
     private bool _gestureActive;
     private MouseButton _gestureButton;
@@ -221,6 +231,8 @@ public sealed class InputCapture : IInputCapture, IDisposable
                         _lastEnqueuedMoveMs = long.MinValue;
                         _gestureActive = false;
                         _gestureHadMove = false;
+                        _abortMoveCount = 0;
+                        _abortFired = false;
                         _kind = install.Kind;
                         install.Done.TrySetResult(null);
                     }
@@ -292,7 +304,7 @@ public sealed class InputCapture : IInputCapture, IDisposable
                 if (_kind == CaptureKind.RecordMovement)
                     EnqueueMoveIfSpaced(info.pt.x, info.pt.y);
                 else if (_kind == CaptureKind.AbortWatch)
-                    _stream.Writer.TryWrite(new AbortMovedEvent());
+                    NoteAbortWatchMove();
                 return false;
 
             case WM_LBUTTONDOWN:
@@ -325,7 +337,10 @@ public sealed class InputCapture : IInputCapture, IDisposable
             case WM_XBUTTONUP:
                 if (_kind == CaptureKind.RecordMovement)
                 {
-                    EndGesture(MapButton(message, info.mouseData), info.pt.x, info.pt.y);
+                    // Releasing a different button than the one that started the
+                    // gesture must not end it.
+                    if (MapButton(message, info.mouseData) == _gestureButton)
+                        EndGesture(_gestureButton, info.pt.x, info.pt.y);
                 }
                 return false;
         }
@@ -356,7 +371,7 @@ public sealed class InputCapture : IInputCapture, IDisposable
         bool hadMove = _gestureHadMove;
         var gesture = new CapturedGesture(
             _gestureButton, _gestureDownX, _gestureDownY,
-            x, y, _gestureDownMs, hadMove);
+            x, y, _gestureDownMs, hadMove, Environment.TickCount64);
         _gestureActive = false;
         _gestureHadMove = false;
         _stream.Writer.TryWrite(new GestureUpEvent(gesture));
@@ -379,12 +394,28 @@ public sealed class InputCapture : IInputCapture, IDisposable
         }
     }
 
+    private void NoteAbortWatchMove()
+    {
+        if (_abortFired)
+            return;
+        long now = Environment.TickCount64;
+        if (_abortMoveCount == 0 || now - _abortWindowStartMs > AbortMoveWindowMs)
+        {
+            _abortWindowStartMs = now;
+            _abortMoveCount = 0;
+        }
+        if (++_abortMoveCount < AbortMoveMessageThreshold)
+            return;
+        _abortFired = true;
+        _stream.Writer.TryWrite(new AbortMovedEvent());
+    }
+
     private static MouseButton MapButton(uint message, uint mouseData)
         => message switch
         {
-            WM_LBUTTONDOWN => MouseButton.Left,
-            WM_RBUTTONDOWN => MouseButton.Right,
-            WM_MBUTTONDOWN => MouseButton.Middle,
+            WM_LBUTTONDOWN or WM_LBUTTONUP => MouseButton.Left,
+            WM_RBUTTONDOWN or WM_RBUTTONUP => MouseButton.Right,
+            WM_MBUTTONDOWN or WM_MBUTTONUP => MouseButton.Middle,
             _ => unchecked((int)(long)mouseData) >> 16 == 2 ? MouseButton.X2 : MouseButton.X1,
         };
 

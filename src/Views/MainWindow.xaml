@@ -77,6 +77,24 @@
                         </ToggleButton.Template>
                         <TextBlock Text="Movement (F8)"/>
                     </ToggleButton>
+                    <ToggleButton x:Name="ShowPositionsToggle" MinWidth="110" Margin="2" Padding="8,4"
+                                  IsChecked="{Binding ShowPositions}"
+                                  ToolTip="Draw every row on screen at its real position, numbered in run order (same numbers as the # column).">
+                        <ToggleButton.Template>
+                            <ControlTemplate TargetType="ToggleButton">
+                                <Border x:Name="bd" Background="#E0E0E0" CornerRadius="3" Padding="{TemplateBinding Padding}"
+                                        BorderBrush="#999" BorderThickness="1">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsChecked" Value="True">
+                                        <Setter TargetName="bd" Property="Background" Value="#90CAF9"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </ToggleButton.Template>
+                        <TextBlock Text="Positions (F11)"/>
+                    </ToggleButton>
 
                     <Separator Margin="6,4" Width="2"/>
 
@@ -134,6 +152,7 @@
                 <Border DockPanel.Dock="Top" Background="#FAFAFA" BorderBrush="#DDD" BorderThickness="0,0,0,1" Padding="6,3">
                     <Grid>
                         <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="34"/>
                             <ColumnDefinition Width="66"/>
                             <ColumnDefinition Width="96"/>
                             <ColumnDefinition Width="60"/>
@@ -142,13 +161,14 @@
                             <ColumnDefinition Width="88"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="Type" FontWeight="SemiBold"/>
-                        <TextBlock Grid.Column="1" Text="Edit / Reorder" FontWeight="SemiBold"/>
-                        <TextBlock Grid.Column="2" Text="X" FontWeight="SemiBold"/>
-                        <TextBlock Grid.Column="3" Text="Y" FontWeight="SemiBold"/>
-                        <TextBlock Grid.Column="4" Text="Delay ms" FontWeight="SemiBold"/>
-                        <TextBlock Grid.Column="5" Text="Button" FontWeight="SemiBold"/>
-                        <TextBlock Grid.Column="6" Text="Speed" FontWeight="SemiBold"/>
+                        <TextBlock Text="#" FontWeight="SemiBold"/>
+                        <TextBlock Grid.Column="1" Text="Type" FontWeight="SemiBold"/>
+                        <TextBlock Grid.Column="2" Text="Edit / Reorder" FontWeight="SemiBold"/>
+                        <TextBlock Grid.Column="3" Text="X" FontWeight="SemiBold"/>
+                        <TextBlock Grid.Column="4" Text="Y" FontWeight="SemiBold"/>
+                        <TextBlock Grid.Column="5" Text="Delay ms" FontWeight="SemiBold"/>
+                        <TextBlock Grid.Column="6" Text="Button" FontWeight="SemiBold"/>
+                        <TextBlock Grid.Column="7" Text="Speed" FontWeight="SemiBold"/>
                     </Grid>
                 </Border>
                 <ItemsControl ItemsSource="{Binding Rows}"
@@ -176,6 +196,7 @@
                             <Border x:Name="RowBorder" Padding="6,4" BorderBrush="#E5E5E5" BorderThickness="0,0,0,1">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="34"/>
                                         <ColumnDefinition Width="66"/>
                                         <ColumnDefinition Width="96"/>
                                         <ColumnDefinition Width="60"/>
@@ -185,7 +206,10 @@
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
 
-                                    <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Number}" VerticalAlignment="Center"
+                                               FontWeight="Bold" Foreground="#555"/>
+
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                         <TextBlock Text="{Binding TypeLabel}" FontWeight="SemiBold"/>
                                         <TextBlock x:Name="RecBadge" Text="recorded" FontSize="10"
                                                    Foreground="#B26A00" Visibility="Collapsed"/>
@@ -195,7 +219,7 @@
                                                    Foreground="#555" Visibility="Collapsed"/>
                                     </StackPanel>
 
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                                         <Button Content="▲" Width="24" Height="22" Margin="0,0,2,0"
                                                 Command="{Binding MoveUpCommand}" ToolTip="Move row up"/>
                                         <Button Content="▼" Width="24" Height="22" Margin="0,0,2,0"
@@ -204,24 +228,24 @@
                                                 Command="{Binding DeleteCommand}" ToolTip="Delete row"/>
                                     </StackPanel>
 
-                                    <TextBox Grid.Column="2" Height="22" VerticalContentAlignment="Center"
+                                    <TextBox Grid.Column="3" Height="22" VerticalContentAlignment="Center"
                                              Text="{Binding TextX, UpdateSourceTrigger=LostFocus}"
                                              ToolTip="X coordinate (virtual-desktop pixels)"/>
-                                    <TextBox Grid.Column="3" Height="22" VerticalContentAlignment="Center"
+                                    <TextBox Grid.Column="4" Height="22" VerticalContentAlignment="Center"
                                              Text="{Binding TextY, UpdateSourceTrigger=LostFocus}"
                                              ToolTip="Y coordinate (virtual-desktop pixels)"/>
-                                    <TextBox Grid.Column="4" Height="22" VerticalContentAlignment="Center"
+                                    <TextBox Grid.Column="5" Height="22" VerticalContentAlignment="Center"
                                              Text="{Binding TextDelay, UpdateSourceTrigger=LostFocus}"
                                              ToolTip="Delay before this row executes (ms)"/>
 
                                     <!-- click-only editor -->
-                                    <ComboBox Grid.Column="5" Height="22" VerticalAlignment="Center"
+                                    <ComboBox Grid.Column="6" Height="22" VerticalAlignment="Center"
                                               x:Name="ButtonCombo"
                                               ItemsSource="{x:Static vm:ActionRowViewModel.ButtonValues}"
                                               SelectedItem="{Binding Button}"/>
 
                                     <!-- move-only editors -->
-                                    <StackPanel Grid.Column="6" Orientation="Horizontal" VerticalAlignment="Center"
+                                    <StackPanel Grid.Column="7" Orientation="Horizontal" VerticalAlignment="Center"
                                                 x:Name="MoveEditors" Visibility="Collapsed">
                                         <ComboBox Width="78" Height="22" VerticalAlignment="Center"
                                                   ItemsSource="{x:Static vm:ActionRowViewModel.SpeedModeValues}"
@@ -284,6 +308,19 @@
                             <TextBox Height="22" VerticalContentAlignment="Center"
                                      Text="{Binding DurationSecondsText, UpdateSourceTrigger=LostFocus}"
                                      Visibility="{Binding IsDurationInputVisible, Converter={StaticResource BoolToVis}}"/>
+                        </StackPanel>
+                    </GroupBox>
+
+                    <GroupBox Header="Recording" Style="{StaticResource PanelGroup}">
+                        <StackPanel>
+                            <CheckBox Content="Trim pauses" IsChecked="{Binding TrimPauses}"
+                                      ToolTip="Shorten long idle gaps while recording so replays skip the waiting. Applies to new recordings only."/>
+                            <StackPanel Orientation="Horizontal" Margin="18,2,0,0">
+                                <TextBlock Text="Max pause ms" Width="80" VerticalAlignment="Center" Foreground="#555"/>
+                                <TextBox Width="60" Height="22" VerticalContentAlignment="Center"
+                                         Text="{Binding TrimPauseMaxText, UpdateSourceTrigger=LostFocus}"
+                                         IsEnabled="{Binding TrimPauses}"/>
+                            </StackPanel>
                         </StackPanel>
                     </GroupBox>
 

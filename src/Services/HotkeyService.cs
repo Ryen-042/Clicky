@@ -90,7 +90,7 @@ public sealed class HotkeyService : IDisposable
             else if (msg.message == WM_HOTKEY)
             {
                 int index = unchecked((int)(long)msg.wParam);
-                if (index >= 0 && index <= (int)HotkeyId.Kill)
+                if (Enum.IsDefined(typeof(HotkeyId), index))
                     Pressed?.Invoke((HotkeyId)index);
             }
         }

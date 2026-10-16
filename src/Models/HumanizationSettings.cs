@@ -13,6 +13,13 @@ public sealed class HumanizationSettings
     public bool PositionOffsetEnabled { get; set; }
     public double OffsetRadiusPx { get; set; } = 10;
 
+    /// <summary>Like <see cref="Validate"/>, but ignores the values of disabled features.</summary>
+    public IReadOnlyList<string> ValidateEnabled()
+        => Validate().Where(p =>
+                (DelayJitterEnabled || !p.StartsWith("Jitter", StringComparison.Ordinal))
+                && (PositionOffsetEnabled || !p.StartsWith("Offset", StringComparison.Ordinal)))
+            .ToList();
+
     public IReadOnlyList<string> Validate()
     {
         var problems = new List<string>();

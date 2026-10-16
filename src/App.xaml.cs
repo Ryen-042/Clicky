@@ -19,6 +19,7 @@ public partial class App : Application
     internal ProfileStore Profiles { get; private set; } = null!;
     internal ElevationMonitor Elevation { get; private set; } = null!;
     internal MainViewModel ViewModel { get; private set; } = null!;
+    internal Views.OverlayCoordinator Overlays { get; private set; } = null!;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -44,6 +45,7 @@ public partial class App : Application
         ViewModel = new MainViewModel(RunState, Log, Desktop, Engine, Capture, Profiles, Elevation);
         ViewModel.ProfileNamePrompt = title => Views.PromptWindow.Show(title, "Profile name:");
         ErrorReporter.Initialize(ViewModel.SetStatus);
+        Overlays = new Views.OverlayCoordinator(ViewModel, Desktop);
         // NOTE: ClickObserved/MoveSampled fire on the capture hook thread. The view
         // model subscribes internally WITH dispatcher marshaling — never subscribe
         // these directly here or Rows mutations will run off the UI thread.
@@ -76,6 +78,7 @@ public partial class App : Application
             case HotkeyId.PickPosition:
             case HotkeyId.RecordToggle:
             case HotkeyId.MovementToggle:
+            case HotkeyId.ShowPositions:
                 Dispatcher.BeginInvoke(() => ViewModel.HandleHotkey(id));
                 break;
         }
@@ -128,6 +131,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         try { Engine.Kill(); } catch { }
+        try { Overlays?.Dispose(); } catch { }
         ViewModel?.Shutdown();
         try { Capture.Stop(); } catch { }
         try { Hotkeys.UnregisterAll(); } catch { }

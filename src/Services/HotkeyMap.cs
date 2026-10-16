@@ -8,6 +8,7 @@ public enum HotkeyId
     StartRun = 3,
     StopRun = 4,
     Kill = 5,
+    ShowPositions = 6,
 }
 
 [Flags]
@@ -35,6 +36,7 @@ public static class HotkeyMap
         new VKBinding(HotkeyId.StartRun, "F9", 0x78, HotkeyModifiers.None),
         new VKBinding(HotkeyId.StopRun, "F10", 0x79, HotkeyModifiers.None),
         new VKBinding(HotkeyId.Kill, "F12", 0x7B, HotkeyModifiers.None),
+        new VKBinding(HotkeyId.ShowPositions, "F11", 0x7A, HotkeyModifiers.None),
     };
 
     public static bool TryParse(string? name, out uint virtualKey)

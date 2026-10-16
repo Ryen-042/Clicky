@@ -17,6 +17,10 @@ public sealed class PlaybackEngine : IDisposable
     private readonly LogService _log;
     private readonly Random _rng = new();
 
+    // A cycle that does no waiting would otherwise spin the CPU and flood the target
+    // with input; every cycle is stretched to at least this long.
+    internal const int MinCycleMs = 50;
+
     private Thread? _runThread;
     private CancellationTokenSource? _killCts;
     private volatile bool _gracefulStopRequested;
@@ -51,7 +55,8 @@ public sealed class PlaybackEngine : IDisposable
         _killCts?.Dispose();
         _killCts = new CancellationTokenSource();
 
-        _runThread = new Thread(() => RunLoop(bounded, _killCts.Token))
+        var token = _killCts.Token;
+        _runThread = new Thread(() => RunLoop(bounded, token))
         {
             Name = "Clicky-Playback",
             IsBackground = true,
@@ -90,6 +95,8 @@ public sealed class PlaybackEngine : IDisposable
     {
         try
         {
+            // Sleep() otherwise rounds up to ~15.6 ms, which distorts recorded timing.
+            using var timer = new TimerResolution(1);
             Execute(plan, kill);
         }
         catch (OperationCanceledException)
@@ -120,6 +127,7 @@ public sealed class PlaybackEngine : IDisposable
 
         for (uint cycle = 0; cycle < cycles; cycle++)
         {
+            long cycleStart = Stopwatch.GetTimestamp();
             foreach (var row in plan.Rows)
             {
                 if (kill.IsCancellationRequested || _gracefulStopRequested)
@@ -135,6 +143,10 @@ public sealed class PlaybackEngine : IDisposable
 
             if (plan.RunSettings.Mode == RunMode.Duration
                 && Stopwatch.GetTimestamp() >= deadlineTicks)
+                return;
+
+            long elapsedMs = (Stopwatch.GetTimestamp() - cycleStart) * 1000 / Stopwatch.Frequency;
+            if (elapsedMs < MinCycleMs && !WaitInterruptible((int)(MinCycleMs - elapsedMs), kill))
                 return;
         }
     }
@@ -199,7 +211,9 @@ public sealed class PlaybackEngine : IDisposable
             Thread.Sleep(slice);
             remaining -= slice;
         }
-        return !kill.IsCancellationRequested;
+        // A graceful stop interrupts the wait too — the action it was waiting for must
+        // NOT run, so report "don't proceed" for either kind of stop.
+        return !kill.IsCancellationRequested && !_gracefulStopRequested;
     }
 
     private static ActionRow CloneRow(ActionRow row) => ActionRow.DeepCopy(row);
