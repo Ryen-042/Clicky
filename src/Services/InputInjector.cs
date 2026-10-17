@@ -7,12 +7,17 @@ namespace Clicky.Services;
 
 public interface IInputInjector
 {
+    /// <summary>How events are injected during runs (set by the engine per run).</summary>
+    InputInjectionMethod Method { get; set; }
+
     void Click(MouseButton button, int x, int y);
     void MoveTo(int x, int y);
     void SendPath(IReadOnlyList<PointSample> points, SpeedMode mode, double fixedSpeedPxPerSec,
         CancellationToken kill);
     void SendDrag(MouseButton button, IReadOnlyList<PointSample> points, SpeedMode mode,
         double fixedSpeedPxPerSec, CancellationToken kill);
+    void SendKeys(IReadOnlyList<System.Windows.Input.Key> keys, KeyMode mode, int holdMs, int gapMs,
+        CancellationToken kill);
 }
 
 public sealed class InputInjector : IInputInjector
@@ -36,6 +41,18 @@ public sealed class InputInjector : IInputInjector
 
     private readonly IVirtualDesktopMetrics _desktop;
     private readonly LogService _log;
+
+    // 0 = native syscalls usable (or not yet tried), 1 = permanently fell back to SendInput.
+    private int _nativeInjectUnavailable;
+
+    public InputInjectionMethod Method { get; set; } = InputInjectionMethod.SendInput;
+
+    /// <summary>
+    /// Raised once (on the injection thread) when the native syscall method is deemed
+    /// unusable and the injector falls back to SendInput for the rest of the session, so
+    /// the UI can surface the degradation instead of only logging it.
+    /// </summary>
+    public event Action<string>? MethodFallback;
 
     public InputInjector(IVirtualDesktopMetrics desktop, LogService? log = null)
     {
@@ -112,6 +129,85 @@ public sealed class InputInjector : IInputInjector
             _log.Info("SendDrag mouse up.");
         }
     }
+
+    public void SendKeys(IReadOnlyList<System.Windows.Input.Key> keys, KeyMode mode, int holdMs, int gapMs,
+        CancellationToken kill)
+    {
+        if (keys.Count == 0)
+            return;
+        var down = new List<int>();
+        try
+        {
+            if (mode == KeyMode.Chord)
+            {
+                foreach (var key in keys)
+                {
+                    int vk = KeyNames.ToVirtualKey(key);
+                    SendKey(vk, down: true);
+                    down.Add(vk);
+                }
+                WaitMs(holdMs, kill);
+            }
+            else
+            {
+                for (int i = 0; i < keys.Count && !kill.IsCancellationRequested; i++)
+                {
+                    int vk = KeyNames.ToVirtualKey(keys[i]);
+                    SendKey(vk, down: true);
+                    down.Add(vk);
+                    WaitMs(holdMs, kill);
+                    SendKey(vk, down: false);
+                    down.Remove(vk);
+                    if (i < keys.Count - 1)
+                        WaitMs(gapMs, kill);
+                }
+            }
+        }
+        finally
+        {
+            // Never leave a key stuck down, even when the run is killed mid-hold.
+            for (int i = down.Count - 1; i >= 0; i--)
+                SendKey(down[i], down: false);
+        }
+        _log.Info($"SendKeys {mode}: {keys.Count} key(s), hold={holdMs}ms, gap={gapMs}ms.");
+    }
+
+    private static bool WaitMs(int milliseconds, CancellationToken kill)
+        => WaitUntil(Stopwatch.GetTimestamp() + milliseconds * Stopwatch.Frequency / 1000, kill);
+
+    private void SendKey(int virtualKey, bool down)
+    {
+        // Scan codes (with the extended flag where needed) are what games and most
+        // low-level consumers read, so send those whenever the layout maps the key.
+        uint scan = MapVirtualKey((uint)virtualKey, MAPVK_VK_TO_VSC_EX);
+        uint flags = down ? 0u : KEYEVENTF_KEYUP;
+        ushort wVk = (ushort)virtualKey;
+        ushort wScan = 0;
+        if (scan != 0)
+        {
+            wVk = 0;
+            wScan = (ushort)(scan & 0xFF);
+            flags |= KEYEVENTF_SCANCODE;
+            if ((scan & 0xFF00) is 0xE000 or 0xE100)
+                flags |= KEYEVENTF_EXTENDEDKEY;
+        }
+        else if (IsExtendedVirtualKey(virtualKey))
+        {
+            flags |= KEYEVENTF_EXTENDEDKEY;
+        }
+
+        Send(new INPUT
+        {
+            type = INPUT_KEYBOARD,
+            U = new InputUnion
+            {
+                ki = new KEYBDINPUT { wVk = wVk, wScan = wScan, dwFlags = flags, time = 0, dwExtraInfo = UIntPtr.Zero },
+            },
+        });
+    }
+
+    private static bool IsExtendedVirtualKey(int vk)
+        => vk is 0x21 or 0x22 or 0x23 or 0x24 or 0x25 or 0x26 or 0x27 or 0x28 or 0x2D or 0x2E or 0x5B or 0x5C or 0x6F or 0x90;
 
     private void SendPathFixed(IReadOnlyList<PointSample> points, double speedPxPerSec, CancellationToken kill,
         Action<int, int> moveTo)
@@ -215,7 +311,7 @@ public sealed class InputInjector : IInputInjector
         }
     }
 
-    private static void SendRelativeMove(int dx, int dy)
+    private void SendRelativeMove(int dx, int dy)
     {
         if (dx == 0 && dy == 0)
             return;
@@ -249,7 +345,7 @@ public sealed class InputInjector : IInputInjector
         return !kill.IsCancellationRequested;
     }
 
-    private static void SendMouseButton(MouseButton button, bool down)
+    private void SendMouseButton(MouseButton button, bool down)
     {
         // Plain button press/release WITHOUT MOUSEEVENTF_ABSOLUTE: the cursor was
         // already positioned by SetCursorPos, so the event fires at exactly (x, y).
@@ -299,7 +395,7 @@ public sealed class InputInjector : IInputInjector
         });
     }
 
-    private static void SendMove(ushort nx, ushort ny)
+    private void SendMove(ushort nx, ushort ny)
     {
         Send(new INPUT
         {
@@ -319,13 +415,73 @@ public sealed class InputInjector : IInputInjector
         });
     }
 
-    private static void Send(INPUT input)
+    private void Send(INPUT input)
     {
+        // Native syscall backend exists as an alternative to SendInput: it calls the
+        // win32u NtUserInject* entry points directly, bypassing user32's SendInput path.
+        // It does NOT suppress the injected-input marking (the kernel still sets
+        // LLMHF/LLKHF_INJECTED). Any failure/permanent unavailability falls back to
+        // SendInput so a run never breaks mid-way.
+        if (Method == InputInjectionMethod.NativeSyscall && TrySendNative(input))
+            return;
+
         var inputs = new[] { input };
         _ = SendInput(1, inputs, Marshal.SizeOf<INPUT>());
     }
 
+    private bool TrySendNative(INPUT input)
+    {
+        if (Volatile.Read(ref _nativeInjectUnavailable) != 0)
+            return false;
+        try
+        {
+            // The syscall payloads (INJECT_MOUSE_INPUT / INJECT_KEYBOARD_INPUT) share the
+            // MOUSEINPUT / KEYBDINPUT layouts and MOUSEEVENTF_* / KEYEVENTF_* flag values,
+            // so the already-built union member is passed straight through.
+            bool ok = input.type == INPUT_MOUSE
+                ? NtUserInjectMouseInput(new[] { input.U.mi }, 1)
+                : NtUserInjectKeyboardInput(new[] { input.U.ki }, 1);
+            if (ok)
+                return true;
+            FallBackToSendInput($"NtUserInject* returned false (Win32 error {Marshal.GetLastWin32Error()}).");
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            FallBackToSendInput($"{ex.GetType().Name}: {ex.Message}");
+        }
+        return false;
+    }
+
+    private void FallBackToSendInput(string reason)
+    {
+        if (Interlocked.Exchange(ref _nativeInjectUnavailable, 1) != 0)
+            return;
+        string message = $"Native input method unavailable ({reason}); "
+            + "falling back to SendInput for the rest of this session.";
+        _log.Warn(message);
+        try { MethodFallback?.Invoke(message); } catch { }
+    }
+
     private const uint INPUT_MOUSE = 0;
+    private const uint INPUT_KEYBOARD = 1;
+    private const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
+    private const uint KEYEVENTF_KEYUP = 0x0002;
+    private const uint KEYEVENTF_SCANCODE = 0x0008;
+    private const uint MAPVK_VK_TO_VSC_EX = 4;
+
+    [DllImport("user32.dll")]
+    private static extern uint MapVirtualKey(uint uCode, uint uMapType);
+
+    // Undocumented win32u (user32 syscall stub) input injection. Same payload layouts and
+    // flag values as MOUSEINPUT/KEYBDINPUT; routes through win32u instead of user32!SendInput.
+    // (Measured: events are still marked injected — LLMHF_INJECTED / LLKHF_INJECTED.)
+    [DllImport("win32u.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool NtUserInjectMouseInput([In] MOUSEINPUT[] inputs, int count);
+
+    [DllImport("win32u.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool NtUserInjectKeyboardInput([In] KEYBDINPUT[] inputs, int count);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
@@ -357,6 +513,19 @@ public sealed class InputInjector : IInputInjector
     {
         [FieldOffset(0)]
         public MOUSEINPUT mi;
+
+        [FieldOffset(0)]
+        public KEYBDINPUT ki;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KEYBDINPUT
+    {
+        public ushort wVk;
+        public ushort wScan;
+        public uint dwFlags;
+        public uint time;
+        public UIntPtr dwExtraInfo;
     }
 
     [StructLayout(LayoutKind.Sequential)]

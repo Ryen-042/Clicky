@@ -17,8 +17,18 @@ public class PlaybackFixesTests
         public int Clicks;
         public void Click(MouseButton button, int x, int y) => Interlocked.Increment(ref Clicks);
         public void MoveTo(int x, int y) { }
+        public InputInjectionMethod Method { get; set; } = InputInjectionMethod.SendInput;
         public void SendPath(IReadOnlyList<PointSample> points, SpeedMode mode, double fixedSpeedPxPerSec, CancellationToken kill) { }
         public void SendDrag(MouseButton button, IReadOnlyList<PointSample> points, SpeedMode mode, double fixedSpeedPxPerSec, CancellationToken kill) { }
+        public int KeyCalls;
+        public int LastHold;
+        public int LastGap;
+        public void SendKeys(IReadOnlyList<System.Windows.Input.Key> keys, KeyMode mode, int holdMs, int gapMs, CancellationToken kill)
+        {
+            Interlocked.Increment(ref KeyCalls);
+            LastHold = holdMs;
+            LastGap = gapMs;
+        }
     }
 
     private static (PlaybackEngine engine, FakeInjector injector, RunStateService state, LogService log) Create()
@@ -50,6 +60,27 @@ public class PlaybackFixesTests
 
             Assert.Equal(RunPhase.Idle, state.Current);
             Assert.Equal(0, injector.Clicks);
+        }
+    }
+
+    [Fact]
+    public void KeyRow_IsPlayedThroughTheInjector_WithItsTimings()
+    {
+        var (engine, injector, state, log) = Create();
+        using (log)
+        using (engine)
+        {
+            Assert.True(engine.TryStart(Plan(RunMode.Cycles, new KeyRow
+            {
+                Keys = { System.Windows.Input.Key.A, System.Windows.Input.Key.B },
+                HoldMs = 80,
+                GapMs = 120,
+            })));
+            WaitIdle(state);
+
+            Assert.Equal(1, injector.KeyCalls);
+            Assert.Equal(80, injector.LastHold);
+            Assert.Equal(120, injector.LastGap);
         }
     }
 

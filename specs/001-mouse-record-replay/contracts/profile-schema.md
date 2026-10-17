@@ -125,3 +125,51 @@ bump and migration notes.
   ]
 }
 ```
+
+
+## Additions: keyboard rows and profile shortcuts (additive, still `schemaVersion` 1)
+
+Top-level optional field:
+
+```jsonc
+"shortcut": "Ctrl+Alt+1"   // global shortcut that plays this profile directly; omitted/null = none
+```
+
+Shortcut grammar: `Modifier+...+Key` where modifiers are `Ctrl`, `Alt`, `Shift`, `Win` and the key is
+a letter, digit, F-key or a named key. At least one modifier is required unless the key is an F-key.
+Shortcuts that clash with the built-in F6-F12 hotkeys or another profile are ignored at runtime.
+An unparsable shortcut is ignored (with a log warning); it never makes the profile invalid.
+
+New row type `Key`:
+
+```jsonc
+{
+  "rowType": "Key",
+  "id": "...", "x": 0, "y": 0,   // x/y unused for keyboard rows
+  "delayMs": 0,                  // delay before the row starts
+  "origin": "Manual",
+  "keys": ["LCtrl", "C"],        // key names (WPF Key names / the friendly names the app shows)
+  "mode": "Chord",               // "Sequence" = press each key in turn, "Chord" = hold all together
+  "holdMs": 50,                  // how long each key stays down (0..60000)
+  "gapMs": 50                    // pause between presses, Sequence mode only (0..60000)
+}
+```
+
+Older builds do not understand `Key` rows and will reject profiles that contain them.
+
+## Additions: per-profile input method (additive, still `schemaVersion` 1)
+
+Optional field inside `runSettings`:
+
+```jsonc
+"inputMethod": "SendInput"   // "SendInput" (default) | "NativeSyscall"
+```
+
+- `SendInput`: inject through the user32 `SendInput` API. Default — an omitted field means this.
+- `NativeSyscall`: inject through the win32u `NtUserInjectMouseInput` / `NtUserInjectKeyboardInput`
+  syscalls instead of the user32 `SendInput` entry point.
+- Both paths mark synthesized input as injected (`LLMHF_INJECTED` / `LLKHF_INJECTED`); the native
+  path only bypasses the user32 `SendInput` code path. If the syscalls are unavailable or fail, the
+  injector permanently falls back to `SendInput` for the session and the UI is informed.
+- An unknown value is malformed (the loader rejects unknown enum strings), same as other enums.
+

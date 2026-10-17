@@ -13,20 +13,43 @@
     <Window.Resources>
         <infra:BoolToVisibilityConverter x:Key="BoolToVis"/>
         <infra:BoolToVisibilityConverter x:Key="InverseBoolToVis" Invert="True"/>
-        <Style x:Key="ToolButton" TargetType="Button">
+        <Style x:Key="ToolButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="MinWidth" Value="84"/>
             <Setter Property="Margin" Value="2"/>
             <Setter Property="Padding" Value="8,4"/>
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.4"/>
+                </Trigger>
+            </Style.Triggers>
         </Style>
+        <!-- The stock GroupBox template hard-codes a white border, so draw our own. -->
         <Style x:Key="PanelGroup" TargetType="GroupBox">
             <Setter Property="Margin" Value="4"/>
             <Setter Property="Padding" Value="4"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource DividerStrokeColorDefaultBrush}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="GroupBox">
+                        <DockPanel>
+                            <ContentPresenter DockPanel.Dock="Top" ContentSource="Header" Margin="2,0,0,4"
+                                              TextElement.FontWeight="SemiBold"/>
+                            <Border BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="4" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter/>
+                            </Border>
+                        </DockPanel>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
     </Window.Resources>
 
     <DockPanel>
         <!-- ============================ toolbar ============================ -->
-        <Border DockPanel.Dock="Top" Background="#F0F0F0" Padding="8,4">
+        <Border DockPanel.Dock="Top" Background="{DynamicResource SolidBackgroundFillColorSecondaryBrush}" Padding="8,4">
             <StackPanel>
                 <WrapPanel>
                     <Button x:Name="PickButton"
@@ -38,6 +61,7 @@
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding IsPicking}" Value="True">
                                         <Setter Property="Background" Value="#FFE082"/>
+                                        <Setter Property="Foreground" Value="Black"/>
                                         <Setter Property="FontWeight" Value="Bold"/>
                                         <Setter Property="Content" Value="Cancel Pick (F6)"/>
                                     </DataTrigger>
@@ -64,13 +88,25 @@
                                   ToolTip="When ON, recordings capture movement paths; applies to the next segment.">
                         <ToggleButton.Template>
                             <ControlTemplate TargetType="ToggleButton">
-                                <Border x:Name="bd" Background="#E0E0E0" CornerRadius="3" Padding="{TemplateBinding Padding}"
-                                        BorderBrush="#999" BorderThickness="1">
+                                <Border x:Name="bd" Background="Transparent" CornerRadius="3" Padding="{TemplateBinding Padding}"
+                                        BorderBrush="{DynamicResource TextFillColorTertiaryBrush}" BorderThickness="1"
+                                        TextElement.Foreground="{DynamicResource TextFillColorSecondaryBrush}">
                                     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                 </Border>
                                 <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="bd" Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}"/>
+                                        <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}"/>
+                                    </Trigger>
                                     <Trigger Property="IsChecked" Value="True">
                                         <Setter TargetName="bd" Property="Background" Value="#A5D6A7"/>
+                                        <Setter TargetName="bd" Property="TextElement.Foreground" Value="Black"/>
+                                    </Trigger>
+                                    <!-- ghost outline: clearly different from the dimmed filled buttons -->
+                                    <Trigger Property="IsEnabled" Value="False">
+                                        <Setter TargetName="bd" Property="Background" Value="Transparent"/>
+                                        <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource DividerStrokeColorDefaultBrush}"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}"/>
                                     </Trigger>
                                 </ControlTemplate.Triggers>
                             </ControlTemplate>
@@ -82,19 +118,35 @@
                                   ToolTip="Draw every row on screen at its real position, numbered in run order (same numbers as the # column).">
                         <ToggleButton.Template>
                             <ControlTemplate TargetType="ToggleButton">
-                                <Border x:Name="bd" Background="#E0E0E0" CornerRadius="3" Padding="{TemplateBinding Padding}"
-                                        BorderBrush="#999" BorderThickness="1">
+                                <Border x:Name="bd" Background="Transparent" CornerRadius="3" Padding="{TemplateBinding Padding}"
+                                        BorderBrush="{DynamicResource TextFillColorTertiaryBrush}" BorderThickness="1"
+                                        TextElement.Foreground="{DynamicResource TextFillColorSecondaryBrush}">
                                     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                 </Border>
                                 <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="bd" Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}"/>
+                                        <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}"/>
+                                    </Trigger>
                                     <Trigger Property="IsChecked" Value="True">
                                         <Setter TargetName="bd" Property="Background" Value="#90CAF9"/>
+                                        <Setter TargetName="bd" Property="TextElement.Foreground" Value="Black"/>
+                                    </Trigger>
+                                    <!-- ghost outline: clearly different from the dimmed filled buttons -->
+                                    <Trigger Property="IsEnabled" Value="False">
+                                        <Setter TargetName="bd" Property="Background" Value="Transparent"/>
+                                        <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource DividerStrokeColorDefaultBrush}"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}"/>
                                     </Trigger>
                                 </ControlTemplate.Triggers>
                             </ControlTemplate>
                         </ToggleButton.Template>
                         <TextBlock Text="Positions (F11)"/>
                     </ToggleButton>
+
+                    <Button x:Name="AddKeysButton" Style="{StaticResource ToolButton}"
+                            Content="Add Keys…" Command="{Binding AddKeysCommand}"
+                            ToolTip="Record one or more keyboard keys to press, with hold time and delay between presses."/>
 
                     <Separator Margin="6,4" Width="2"/>
 
@@ -105,7 +157,7 @@
                     <Button x:Name="KillButton" Content="Kill (F12)" Command="{Binding KillRunCommand}">
                         <Button.Style>
                             <Style TargetType="Button" BasedOn="{StaticResource ToolButton}">
-                                <Setter Property="Foreground" Value="#B71C1C"/>
+                                <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}"/>
                                 <Setter Property="FontWeight" Value="Bold"/>
                             </Style>
                         </Button.Style>
@@ -116,7 +168,7 @@
 
         <!-- ======================= elevation banner ======================= -->
         <Border x:Name="ElevationBanner" DockPanel.Dock="Top"
-                Background="#FFF3CD" BorderBrush="#E0C068" BorderThickness="0,0,0,1" Padding="10,6"
+                Background="{DynamicResource SystemFillColorCautionBackgroundBrush}" BorderBrush="{DynamicResource SystemFillColorCautionBrush}" BorderThickness="0,0,0,1" Padding="10,6"
                 Visibility="{Binding ShowElevationBanner, Converter={StaticResource BoolToVis}}">
             <TextBlock TextWrapping="Wrap"
                        Text="⚠ The focused window is running elevated (administrator). Clicks and movements will NOT reach it while this app runs unelevated."/>
@@ -149,7 +201,7 @@
                 <TextBlock DockPanel.Dock="Top" FontWeight="Bold" Margin="2,0,0,4">
                     <Run Text="Sequence — "/><Run Text="{Binding RowCountText, Mode=OneWay}"/>
                 </TextBlock>
-                <Border DockPanel.Dock="Top" Background="#FAFAFA" BorderBrush="#DDD" BorderThickness="0,0,0,1" Padding="6,3">
+                <Border DockPanel.Dock="Top" Background="{DynamicResource ControlFillColorDefaultBrush}" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="6,3">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="34"/>
@@ -183,7 +235,7 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.Template>
                         <ControlTemplate TargetType="ItemsControl">
-                            <Border BorderBrush="#DDD" BorderThickness="1">
+                            <Border BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="1">
                                 <ScrollViewer Focusable="False" CanContentScroll="True"
                                               VerticalScrollBarVisibility="Auto">
                                     <ItemsPresenter/>
@@ -193,7 +245,7 @@
                     </ItemsControl.Template>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Border x:Name="RowBorder" Padding="6,4" BorderBrush="#E5E5E5" BorderThickness="0,0,0,1">
+                            <Border x:Name="RowBorder" Padding="6,4" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="34"/>
@@ -207,16 +259,16 @@
                                     </Grid.ColumnDefinitions>
 
                                     <TextBlock Text="{Binding Number}" VerticalAlignment="Center"
-                                               FontWeight="Bold" Foreground="#555"/>
+                                               FontWeight="Bold" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
 
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                         <TextBlock Text="{Binding TypeLabel}" FontWeight="SemiBold"/>
                                         <TextBlock x:Name="RecBadge" Text="recorded" FontSize="10"
-                                                   Foreground="#B26A00" Visibility="Collapsed"/>
+                                                   Foreground="{DynamicResource SystemFillColorCautionBrush}" Visibility="Collapsed"/>
                                         <TextBlock x:Name="EndClickBadge" Text="+ click at end" FontSize="10"
-                                                   Foreground="#555" Visibility="Collapsed"/>
+                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" Visibility="Collapsed"/>
                                         <TextBlock x:Name="StartDragBadge" Text="drag (hold from start)" FontSize="10"
-                                                   Foreground="#555" Visibility="Collapsed"/>
+                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" Visibility="Collapsed"/>
                                     </StackPanel>
 
                                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
@@ -228,12 +280,37 @@
                                                 Command="{Binding DeleteCommand}" ToolTip="Delete row"/>
                                     </StackPanel>
 
-                                    <TextBox Grid.Column="3" Height="22" VerticalContentAlignment="Center"
+                                    <TextBox x:Name="XBox" Grid.Column="3" Height="22" VerticalContentAlignment="Center"
                                              Text="{Binding TextX, UpdateSourceTrigger=LostFocus}"
                                              ToolTip="X coordinate (virtual-desktop pixels)"/>
-                                    <TextBox Grid.Column="4" Height="22" VerticalContentAlignment="Center"
+                                    <TextBox x:Name="YBox" Grid.Column="4" Height="22" VerticalContentAlignment="Center"
                                              Text="{Binding TextY, UpdateSourceTrigger=LostFocus}"
                                              ToolTip="Y coordinate (virtual-desktop pixels)"/>
+
+                                    <!-- keyboard-only editors -->
+                                    <TextBlock x:Name="KeySummaryText" Grid.Column="3" Grid.ColumnSpan="2"
+                                               Text="{Binding KeySummary}" Visibility="Collapsed"
+                                               VerticalAlignment="Center" FontWeight="SemiBold"
+                                               TextTrimming="CharacterEllipsis" Margin="0,0,6,0"
+                                               ToolTip="{Binding KeySummary}"/>
+                                    <ComboBox x:Name="KeyModeCombo" Grid.Column="6" Height="22" VerticalAlignment="Center"
+                                              Visibility="Collapsed"
+                                              ItemsSource="{x:Static vm:ActionRowViewModel.KeyModeValues}"
+                                              SelectedItem="{Binding KeyMode}"
+                                              ToolTip="Sequence = press each key in turn; Chord = hold all together"/>
+                                    <StackPanel x:Name="KeyTimingEditors" Grid.Column="7" Orientation="Horizontal"
+                                                VerticalAlignment="Center" Visibility="Collapsed">
+                                        <TextBlock Text="hold" Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                                        <TextBox Width="46" Height="22" Margin="3,0,8,0" VerticalContentAlignment="Center"
+                                                 Text="{Binding HoldText, UpdateSourceTrigger=LostFocus}"
+                                                 ToolTip="How long each key stays down (ms)"/>
+                                        <TextBlock Text="gap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                                        <TextBox Width="46" Height="22" Margin="3,0,3,0" VerticalContentAlignment="Center"
+                                                 Text="{Binding GapText, UpdateSourceTrigger=LostFocus}"
+                                                 IsEnabled="{Binding IsGapActive}"
+                                                 ToolTip="Pause between one key's release and the next press (ms, sequence only)"/>
+                                        <TextBlock Text="ms" Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                                    </StackPanel>
                                     <TextBox Grid.Column="5" Height="22" VerticalContentAlignment="Center"
                                              Text="{Binding TextDelay, UpdateSourceTrigger=LostFocus}"
                                              ToolTip="Delay before this row executes (ms)"/>
@@ -255,13 +332,13 @@
                                                  Text="{Binding FixedSpeedPxPerSec, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0}}"
                                                  IsEnabled="{Binding IsFixedSpeedActive}"
                                                  ToolTip="Fixed speed (px per second)"/>
-                                        <TextBlock Text="px/s" Margin="3,0,0,0" VerticalAlignment="Center" Foreground="#777"/>
+                                        <TextBlock Text="px/s" Margin="3,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                                     </StackPanel>
                                 </Grid>
                             </Border>
                             <DataTemplate.Triggers>
                                 <DataTrigger Binding="{Binding Origin}" Value="Recorded">
-                                    <Setter TargetName="RowBorder" Property="Background" Value="#FFF7E0"/>
+                                    <Setter TargetName="RowBorder" Property="Background" Value="{DynamicResource SystemFillColorCautionBackgroundBrush}"/>
                                     <Setter TargetName="RecBadge" Property="Visibility" Value="Visible"/>
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding HasEndClick}" Value="True">
@@ -276,6 +353,13 @@
                                 <DataTrigger Binding="{Binding IsMove}" Value="True">
                                     <Setter TargetName="MoveEditors" Property="Visibility" Value="Visible"/>
                                 </DataTrigger>
+                                <DataTrigger Binding="{Binding IsKey}" Value="True">
+                                    <Setter TargetName="KeySummaryText" Property="Visibility" Value="Visible"/>
+                                    <Setter TargetName="KeyModeCombo" Property="Visibility" Value="Visible"/>
+                                    <Setter TargetName="KeyTimingEditors" Property="Visibility" Value="Visible"/>
+                                    <Setter TargetName="XBox" Property="Visibility" Value="Collapsed"/>
+                                    <Setter TargetName="YBox" Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
                                 <DataTrigger Binding="{Binding IsClick}" Value="False">
                                     <Setter TargetName="ButtonCombo" Property="Visibility" Value="Collapsed"/>
                                 </DataTrigger>
@@ -284,7 +368,7 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
                 <TextBlock DockPanel.Dock="Bottom" Text="Empty sequence — press Pick (F6) or Record (F7) to add rows."
-                           Foreground="#888" FontStyle="Italic" Margin="2,4,0,0"
+                           Foreground="{DynamicResource TextFillColorTertiaryBrush}" FontStyle="Italic" Margin="2,4,0,0"
                            Visibility="{Binding HasRows, Converter={StaticResource InverseBoolToVis}}"/>            </DockPanel>
 
             <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
@@ -298,17 +382,26 @@
                             <ComboBox ItemsSource="{x:Static vm:MainViewModel.RunModes}"
                                       SelectedItem="{Binding SelectedRunMode}" Margin="0,0,0,6"
                                       ToolTip="Cycles: repeat N times · Duration: run for N seconds · Infinite: until stopped"/>
-                            <TextBlock Text="Cycle count" FontSize="11" Foreground="#555"
+                            <TextBlock Text="Cycle count" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                        Visibility="{Binding IsCyclesInputVisible, Converter={StaticResource BoolToVis}}"/>
                             <TextBox Height="22" Margin="0,0,0,6" VerticalContentAlignment="Center"
                                      Text="{Binding CycleCountText, UpdateSourceTrigger=LostFocus}"
                                      Visibility="{Binding IsCyclesInputVisible, Converter={StaticResource BoolToVis}}"/>
-                            <TextBlock Text="Duration (seconds)" FontSize="11" Foreground="#555"
+                            <TextBlock Text="Duration (seconds)" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                        Visibility="{Binding IsDurationInputVisible, Converter={StaticResource BoolToVis}}"/>
                             <TextBox Height="22" VerticalContentAlignment="Center"
                                      Text="{Binding DurationSecondsText, UpdateSourceTrigger=LostFocus}"
                                      Visibility="{Binding IsDurationInputVisible, Converter={StaticResource BoolToVis}}"/>
+                            <TextBlock Text="Input method" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,6,0,0"/>
+                            <ComboBox ItemsSource="{x:Static vm:MainViewModel.InputMethods}"
+                                      SelectedItem="{Binding SelectedInputMethod}"
+                                      ToolTip="SendInput: the standard user32 API. Native syscall: calls win32u NtUserInjectMouseInput/NtUserInjectKeyboardInput directly, bypassing user32's SendInput path (events are still marked injected). Falls back to SendInput if unavailable; takes effect on the next run."/>
                         </StackPanel>
+                    </GroupBox>
+
+                    <GroupBox Header="Appearance" Style="{StaticResource PanelGroup}">
+                        <CheckBox Content="Dark mode" IsChecked="{Binding DarkMode}"
+                                  ToolTip="Switch between the dark and light theme. Dark is the default."/>
                     </GroupBox>
 
                     <GroupBox Header="Recording" Style="{StaticResource PanelGroup}">
@@ -316,7 +409,7 @@
                             <CheckBox Content="Trim pauses" IsChecked="{Binding TrimPauses}"
                                       ToolTip="Shorten long idle gaps while recording so replays skip the waiting. Applies to new recordings only."/>
                             <StackPanel Orientation="Horizontal" Margin="18,2,0,0">
-                                <TextBlock Text="Max pause ms" Width="80" VerticalAlignment="Center" Foreground="#555"/>
+                                <TextBlock Text="Max pause ms" Width="80" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                                 <TextBox Width="60" Height="22" VerticalContentAlignment="Center"
                                          Text="{Binding TrimPauseMaxText, UpdateSourceTrigger=LostFocus}"
                                          IsEnabled="{Binding TrimPauses}"/>
@@ -335,14 +428,14 @@
                             <CheckBox Content="Delay jitter" IsChecked="{Binding DelayJitterEnabled}"
                                       ToolTip="Randomize each delay within ±JitterPercent% (capped at ±100 ms)."/>
                             <StackPanel Orientation="Horizontal" Margin="18,2,0,6">
-                                <TextBlock Text="± %" Width="34" VerticalAlignment="Center" Foreground="#555"/>
+                                <TextBlock Text="± %" Width="34" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                                 <TextBox Width="60" Height="22" VerticalContentAlignment="Center"
                                          Text="{Binding JitterPercentText, UpdateSourceTrigger=LostFocus}"/>
                             </StackPanel>
                             <CheckBox Content="Position offset" IsChecked="{Binding PositionOffsetEnabled}"
                                       ToolTip="Shift each click by a random amount within the radius."/>
                             <StackPanel Orientation="Horizontal" Margin="18,2,0,0">
-                                <TextBlock Text="Radius px" Width="60" VerticalAlignment="Center" Foreground="#555"/>
+                                <TextBlock Text="Radius px" Width="60" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                                 <TextBox Width="60" Height="22" VerticalContentAlignment="Center"
                                          Text="{Binding OffsetRadiusText, UpdateSourceTrigger=LostFocus}"/>
                             </StackPanel>
@@ -359,12 +452,30 @@
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
                                             <TextBlock Text="{Binding RowCount, StringFormat='{}{0} rows'}" Margin="8,0,0,0"
-                                                       Foreground="#777" FontSize="11"/>
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="11"/>
+                                            <TextBlock Text="{Binding Shortcut, StringFormat='  [{0}]', TargetNullValue=''}" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                                       FontSize="11" FontWeight="SemiBold"/>
                                         </StackPanel>
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
                             </ListBox>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                <TextBlock Text="Shortcut" Width="52" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                <TextBox x:Name="ShortcutBox" Width="112" Height="22" IsReadOnly="True"
+                                         VerticalContentAlignment="Center"
+                                         Text="{Binding SelectedProfileShortcutText, Mode=OneWay}"
+                                         IsEnabled="{Binding IsProfileSelected}"
+                                         PreviewKeyDown="ShortcutBox_PreviewKeyDown"
+                                         GotKeyboardFocus="ShortcutBox_GotKeyboardFocus"
+                                         LostKeyboardFocus="ShortcutBox_LostKeyboardFocus"
+                                         ToolTip="Select a profile, click here and press a key combination (e.g. Ctrl+Alt+1). Pressing it anywhere plays the profile; pressing it again stops. Backspace clears."/>
+                                <Button Content="Clear" Margin="4,0,0,0" Padding="8,0"
+                                        Command="{Binding ClearShortcutCommand}"/>
+                            </StackPanel>
                             <WrapPanel>
+                                <Button Content="Play" MinWidth="48" Margin="0,0,4,4" Padding="8,4" FontWeight="Bold"
+                                        Command="{Binding PlaySelectedProfileCommand}"
+                                        ToolTip="Play the selected profile directly, without loading it into the editor."/>
                                 <Button Content="Save As…" MinWidth="76" Margin="0,0,4,4" Padding="8,4"
                                         Command="{Binding SaveProfileAsCommand}"/>
                                 <Button Content="Load" MinWidth="56" Margin="0,0,4,4" Padding="8,4"
@@ -376,6 +487,7 @@
                     </GroupBox>
 
                     <Button Content="Restart as Administrator" Margin="4" Padding="8,4"
+                            Visibility="{Binding CanRestartAsAdmin, Converter={StaticResource BoolToVis}}"
                             Command="{Binding RestartAsAdminCommand}"
                             ToolTip="Relaunch Clicky elevated so input can reach administrator windows."/>
                 </StackPanel>

@@ -14,6 +14,9 @@ public sealed class Profile
     public HumanizationSettings Humanization { get; set; } = new();
     public DateTimeOffset SavedAtUtc { get; set; } = DateTimeOffset.UtcNow;
 
+    /// <summary>Optional global shortcut (e.g. "Ctrl+Alt+1") that plays this profile directly.</summary>
+    public string? Shortcut { get; set; }
+
     public static bool IsValidFileNameChar(char c)
         => c != '"' && c != '<' && c != '>' && c != '|' && c != ':' && c != '*' && c != '?' && c != '\\' && c != '/'
            && !Path.GetInvalidFileNameChars().Contains(c);

@@ -66,6 +66,7 @@ public sealed class ProfileSerializationTests : IDisposable
                 CycleCount = 3,
                 DurationSeconds = 12,
                 AbortOnManualMove = true,
+                InputMethod = InputInjectionMethod.NativeSyscall,
             },
             Humanization = new HumanizationSettings
             {
@@ -111,6 +112,7 @@ public sealed class ProfileSerializationTests : IDisposable
         Assert.Equal(3u, loaded.RunSettings.CycleCount);
         Assert.Equal(12, loaded.RunSettings.DurationSeconds);
         Assert.True(loaded.RunSettings.AbortOnManualMove);
+        Assert.Equal(InputInjectionMethod.NativeSyscall, loaded.RunSettings.InputMethod);
 
         Assert.True(loaded.Humanization.DelayJitterEnabled);
         Assert.Equal(35, loaded.Humanization.JitterPercent);

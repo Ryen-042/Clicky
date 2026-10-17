@@ -22,6 +22,18 @@ public abstract class ActionRow
                 EndClickButton = m.EndClickButton,
                 StartClickButton = m.StartClickButton,
             },
+            KeyRow k => new KeyRow
+            {
+                Id = k.Id,
+                X = k.X,
+                Y = k.Y,
+                DelayMs = k.DelayMs,
+                Origin = k.Origin,
+                Keys = k.Keys.ToList(),
+                Mode = k.Mode,
+                HoldMs = k.HoldMs,
+                GapMs = k.GapMs,
+            },
             ClickRow c => new ClickRow
             {
                 Id = c.Id,
@@ -61,6 +73,41 @@ public sealed class ClickRow : ActionRow
 {
     public override ActionType Type => ActionType.Click;
     public MouseButton Button { get; set; } = MouseButton.Left;
+}
+
+public sealed class KeyRow : ActionRow
+{
+    public const int DefaultHoldMs = 50;
+    public const int DefaultGapMs = 50;
+    public const int MaxHoldMs = 60_000;
+    public const int MaxGapMs = 60_000;
+
+    public override ActionType Type => ActionType.Key;
+
+    /// <summary>Keys to press, in the order they were recorded.</summary>
+    public List<System.Windows.Input.Key> Keys { get; set; } = new();
+    public KeyMode Mode { get; set; } = KeyMode.Sequence;
+
+    /// <summary>How long each key stays down before it is released again.</summary>
+    public int HoldMs { get; set; } = DefaultHoldMs;
+
+    /// <summary>Pause between one key's release and the next key's press (Sequence mode).</summary>
+    public int GapMs { get; set; } = DefaultGapMs;
+
+    // A keyboard row has no screen position, so only delay and key settings are checked.
+    public override IReadOnlyList<string> Validate(Rect bounds)
+    {
+        var problems = new List<string>();
+        if (DelayMs < 0 || DelayMs > MaxDelayMs)
+            problems.Add($"Delay must be between 0 and {MaxDelayMs} ms (got {DelayMs}).");
+        if (Keys.Count == 0)
+            problems.Add("A keyboard row needs at least one key.");
+        if (HoldMs < 0 || HoldMs > MaxHoldMs)
+            problems.Add($"Key hold time must be between 0 and {MaxHoldMs} ms (got {HoldMs}).");
+        if (GapMs < 0 || GapMs > MaxGapMs)
+            problems.Add($"Gap between key presses must be between 0 and {MaxGapMs} ms (got {GapMs}).");
+        return problems;
+    }
 }
 
 public sealed class MoveRow : ActionRow

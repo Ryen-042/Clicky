@@ -6,8 +6,6 @@ This document is the source of truth for behavior and design decisions. The phas
 
 A Windows desktop app (C# / WPF, .NET) that lets a user record and replay mouse actions: clicks and/or movement paths. Primary use case is games, but it should work generically against any window. Output is a reusable, editable sequence of actions ("a profile") that can be replayed for a fixed number of cycles, a fixed duration, or indefinitely.
 
-Non-goals: `SendInput`-generated events are expected to be flagged as synthetic by the OS/other software, and no feature should try to hide that.
-
 ## 2. Core Concepts
 
 - **Action row**: one entry in the sequence — either a **click** (single point + mouse button) or a **movement** (a path/segment, possibly ending in a click).

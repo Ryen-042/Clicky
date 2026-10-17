@@ -83,6 +83,11 @@ public class MainViewModel : ViewModelBase
         LoadSelectedProfileCommand = new RelayCommand(LoadSelectedProfile, () => SelectedProfile is not null);
         ReloadProfilesCommand = new RelayCommand(RefreshProfileList);
         RestartAsAdminCommand = new RelayCommand(RestartAsAdministrator);
+        AddKeysCommand = new RelayCommand(AddKeys, () => !_recording && !_picking);
+        PlaySelectedProfileCommand = new RelayCommand(
+            () => { if (SelectedProfile is { } p) PlayProfile(p.Name); },
+            () => SelectedProfile is not null && !_recording && !_picking);
+        ClearShortcutCommand = new RelayCommand(() => AssignShortcut(null), () => SelectedProfile?.Shortcut is not null);
 
         _runState.PhaseChanged += phase => Application.Current?.Dispatcher.BeginInvoke(() =>
         {
@@ -111,6 +116,9 @@ public class MainViewModel : ViewModelBase
     public Func<string, string?>? ProfileNamePrompt { get; set; }
 
     public static RunMode[] RunModes { get; } = [RunMode.Cycles, RunMode.Duration, RunMode.Infinite];
+
+    public static InputInjectionMethod[] InputMethods { get; } =
+        [InputInjectionMethod.SendInput, InputInjectionMethod.NativeSyscall];
 
     // Row numbers ("#" column) match the numbers drawn by the positions overlay. Coalesced
     // into one deferred pass so bulk loads stay linear and item notifications never fire
@@ -149,6 +157,18 @@ public class MainViewModel : ViewModelBase
     public ICommand LoadSelectedProfileCommand { get; }
     public ICommand ReloadProfilesCommand { get; }
     public ICommand RestartAsAdminCommand { get; }
+
+    /// <summary>False once the app already runs elevated, so the restart button is hidden.</summary>
+    public bool CanRestartAsAdmin => !_elevation.SelfElevated;
+    public ICommand AddKeysCommand { get; }
+    public ICommand PlaySelectedProfileCommand { get; }
+    public ICommand ClearShortcutCommand { get; }
+
+    /// <summary>Opens the "Add keys" dialog (set by the view layer); null when cancelled.</summary>
+    public Func<KeySequenceSpec?>? KeyCapturePrompt { get; set; }
+
+    /// <summary>Raised whenever the set of profile shortcuts may have changed.</summary>
+    public event Action? ProfileBindingsChanged;
 
     // ------------------------------------------------------------ row editing
 
@@ -459,6 +479,18 @@ public class MainViewModel : ViewModelBase
 
     private int ApplyPauseTrim(int delayMs) => ApplyPauseTrim(delayMs, _trimPauses, _trimPauseMaxMs);
 
+    // ------------------------------------------------------- appearance
+
+    public bool DarkMode
+    {
+        get => ThemeService.IsDark;
+        set
+        {
+            ThemeService.SetDark(value);
+            OnPropertyChanged();
+        }
+    }
+
     // ------------------------------------------------------- recording options
 
     /// <summary>When on, pauses longer than the cap are shortened to the cap while recording.</summary>
@@ -637,11 +669,16 @@ public class MainViewModel : ViewModelBase
             Snapshot(_editor.RunSettings),
             Snapshot(_editor.Humanization));
 
+        LaunchPlan(plan, DescribeMode(_editor.RunSettings));
+    }
+
+    private void LaunchPlan(SequencePlan plan, string description)
+    {
         if (!_engine.TryStart(plan))
             return;
 
-        StatusMessage = $"Run started ({DescribeMode(_editor.RunSettings.Mode)}).";
-        ArmAbortWatchIfConfigured(_editor.RunSettings.AbortOnManualMove);
+        StatusMessage = $"Run started ({description}).";
+        ArmAbortWatchIfConfigured(plan.RunSettings.AbortOnManualMove);
     }
 
     public void RequestGracefulStop()
@@ -671,6 +708,7 @@ public class MainViewModel : ViewModelBase
             CycleCount = s.CycleCount,
             DurationSeconds = s.DurationSeconds,
             AbortOnManualMove = s.AbortOnManualMove,
+            InputMethod = s.InputMethod,
         };
 
     private static HumanizationSettings Snapshot(HumanizationSettings h)
@@ -682,13 +720,199 @@ public class MainViewModel : ViewModelBase
             OffsetRadiusPx = h.OffsetRadiusPx,
         };
 
-    private string DescribeMode(RunMode mode)
-        => mode switch
+    private static string DescribeMode(RunSettings settings)
+        => settings.Mode switch
         {
-            RunMode.Cycles => $"cycles × {_editor.RunSettings.CycleCount}",
-            RunMode.Duration => $"duration {_editor.RunSettings.DurationSeconds}s",
+            RunMode.Cycles => $"cycles × {settings.CycleCount}",
+            RunMode.Duration => $"duration {settings.DurationSeconds}s",
             _ => "infinite",
         };
+
+    // ---------------------------------------------------------- keyboard rows
+
+    public void AddKeys()
+    {
+        if (_recording || _picking)
+        {
+            StatusMessage = "Finish recording/picking before adding keys.";
+            return;
+        }
+        var spec = KeyCapturePrompt?.Invoke();
+        if (spec is null || spec.Keys.Count == 0)
+            return;
+        Rows.Add(new ActionRowViewModel(new KeyRow
+        {
+            Keys = spec.Keys.ToList(),
+            Mode = spec.Mode,
+            HoldMs = spec.HoldMs,
+            GapMs = spec.GapMs,
+            DelayMs = 0,
+            Origin = RowOrigin.Manual,
+        }, this));
+        StatusMessage = $"Added keys row ({string.Join(spec.Mode == KeyMode.Chord ? " + " : " → ", spec.Keys.Select(KeyNames.Display))}).";
+    }
+
+    // ------------------------------------------------- direct profile playback
+
+    /// <summary>
+    /// Plays a saved profile directly, without loading it into the editor. When invoked from
+    /// its shortcut while something is already running, the shortcut stops the run instead.
+    /// </summary>
+    public void PlayProfile(string name, bool fromShortcut = false)
+    {
+        if (_engine.IsRunning)
+        {
+            if (fromShortcut)
+            {
+                _engine.RequestGracefulStop();
+                NotifyGracefulStopRequested();
+            }
+            else
+            {
+                StatusMessage = "Start ignored — a run is already active (stop or kill first).";
+            }
+            return;
+        }
+        if (_recording || _picking)
+        {
+            StatusMessage = "Cannot play a profile while recording or picking.";
+            return;
+        }
+
+        var result = _profiles.Read(name);
+        if (!result.Success || result.Profile is null)
+        {
+            StatusMessage = $"Cannot play '{name}': {result.Error}";
+            _log.Warn($"Profile play refused for '{name}': {result.Error}");
+            return;
+        }
+        var profile = result.Profile;
+        if (profile.Rows.Count == 0)
+        {
+            StatusMessage = $"Cannot play '{name}': the profile has no rows.";
+            return;
+        }
+
+        var plan = new SequencePlan(
+            profile.Rows.Select(ActionRow.DeepCopy).ToList(),
+            Snapshot(profile.RunSettings),
+            Snapshot(profile.Humanization));
+        LaunchPlan(plan, $"profile '{name}', {DescribeMode(profile.RunSettings)}");
+    }
+
+    private IReadOnlyList<ProfileBinding> _profileBindings = Array.Empty<ProfileBinding>();
+
+    /// <summary>Builds the global-hotkey bindings for every profile that has a valid, non-conflicting shortcut.</summary>
+    public IReadOnlyList<ProfileBinding> BuildProfileBindings()
+    {
+        var bindings = new List<ProfileBinding>();
+        var seen = new HashSet<(HotkeyModifiers, uint)>();
+        foreach (var profile in ProfileList)
+        {
+            if (profile.Shortcut is null
+                || !ShortcutParser.TryParse(profile.Shortcut, out var mods, out uint vk, out string display, out _))
+                continue;
+            if (HotkeyMap.Defaults.Any(d => d.VirtualKey == vk && d.Mods == mods) || !seen.Add((mods, vk)))
+            {
+                _log.Warn($"Shortcut '{display}' of profile '{profile.Name}' conflicts with another shortcut and is inactive.");
+                continue;
+            }
+            bindings.Add(new ProfileBinding(HotkeyService.ProfileIdBase + bindings.Count, profile.Name, display, vk, mods));
+        }
+        _profileBindings = bindings;
+        return bindings;
+    }
+
+    public void ReportProfileShortcutResults(IReadOnlyDictionary<int, HotkeyResult> results)
+    {
+        foreach (var (_, result) in results)
+        {
+            if (!result.Success && result.Error is not null)
+                ErrorReporter.Warn(_log, $"Profile shortcut inactive — {result.Error}");
+        }
+    }
+
+    private bool _shortcutLaunchPending;
+
+    public async void OnProfileShortcutPressed(int bindingId)
+    {
+        var binding = _profileBindings.FirstOrDefault(b => b.Id == bindingId);
+        if (binding is null || _shortcutLaunchPending)
+            return;
+
+        // The final key of the shortcut is swallowed by the hotkey, so release of Alt/Win
+        // would look like a lone tap and open a menu in the target window.
+        ModifierGuard.SuppressLoneModifierTap();
+
+        // Stopping must be immediate; starting waits for the shortcut's modifiers to be
+        // released so they don't get combined with the keys/clicks the run injects.
+        if (!_engine.IsRunning)
+        {
+            _shortcutLaunchPending = true;
+            try
+            {
+                await Task.Run(() => ModifierGuard.WaitForRelease(TimeSpan.FromSeconds(3)));
+            }
+            finally
+            {
+                _shortcutLaunchPending = false;
+            }
+        }
+        PlayProfile(binding.ProfileName, fromShortcut: true);
+    }
+
+    public string SelectedProfileShortcutText => SelectedProfile?.Shortcut ?? string.Empty;
+
+    /// <summary>Assigns (or clears, when null) the shortcut of the selected profile and saves it.</summary>
+    public void AssignShortcut(string? text)
+    {
+        if (SelectedProfile is not { } selected)
+        {
+            StatusMessage = "Select a profile first, then press the shortcut you want for it.";
+            return;
+        }
+
+        string? normalized = null;
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            if (!ShortcutParser.TryParse(text, out var mods, out uint vk, out normalized, out string error))
+            {
+                StatusMessage = error;
+                return;
+            }
+            if (HotkeyMap.Defaults.Any(d => d.VirtualKey == vk && d.Mods == mods))
+            {
+                StatusMessage = $"'{normalized}' is reserved for a built-in Clicky shortcut.";
+                return;
+            }
+            var clash = ProfileList.FirstOrDefault(p => !string.Equals(p.Name, selected.Name, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(p.Shortcut, normalized, StringComparison.OrdinalIgnoreCase));
+            if (clash is not null)
+            {
+                StatusMessage = $"'{normalized}' is already used by profile '{clash.Name}'.";
+                return;
+            }
+        }
+
+        var read = _profiles.Read(selected.Name);
+        if (!read.Success || read.Profile is null)
+        {
+            ErrorReporter.Report(_log, $"Could not update '{selected.Name}': {read.Error}", showDialog: true);
+            return;
+        }
+        read.Profile.Shortcut = normalized;
+        if (!_profiles.TrySave(read.Profile, out string saveError))
+        {
+            ErrorReporter.Report(_log, saveError, showDialog: true);
+            return;
+        }
+
+        string name = selected.Name;
+        RefreshProfileList();
+        StatusMessage = normalized is null
+            ? $"Shortcut cleared for '{name}'."
+            : $"'{normalized}' now plays profile '{name}' (press it again to stop).";
+    }
 
     // ------------------------------------------------- abort-on-move watching
 
@@ -730,7 +954,10 @@ public class MainViewModel : ViewModelBase
         set
         {
             if (SetProperty(ref _selectedProfile, value))
+            {
                 OnPropertyChanged(nameof(IsProfileSelected));
+                OnPropertyChanged(nameof(SelectedProfileShortcutText));
+            }
         }
     }
 
@@ -740,16 +967,15 @@ public class MainViewModel : ViewModelBase
 
     public void RefreshProfileList()
     {
+        string? previouslySelected = SelectedProfile?.Name;
         var summaries = _profiles.LoadOrScan();
         ProfileList.Clear();
         foreach (var summary in summaries)
             ProfileList.Add(summary);
-        if (SelectedProfile is not null
-            && ProfileList.FirstOrDefault(p => string.Equals(p.Name, SelectedProfile.Name,
-                    StringComparison.OrdinalIgnoreCase)) is not { } kept)
-        {
-            SelectedProfile = null;
-        }
+        SelectedProfile = previouslySelected is null
+            ? null
+            : ProfileList.FirstOrDefault(p => string.Equals(p.Name, previouslySelected, StringComparison.OrdinalIgnoreCase));
+        ProfileBindingsChanged?.Invoke();
         StatusMessage = $"Profiles refreshed — {ProfileList.Count} valid file(s) in {_profiles.ProfilesDirectory}.";
     }
 
@@ -760,6 +986,7 @@ public class MainViewModel : ViewModelBase
         foreach (var summary in summaries)
             ProfileList.Add(summary);
         _log.Info($"Startup profile scan: {ProfileList.Count} valid profile(s).");
+        ProfileBindingsChanged?.Invoke();
     }
 
     public void SaveSequenceAs()
@@ -839,6 +1066,8 @@ public class MainViewModel : ViewModelBase
             Rows = Rows.Select(r => ActionRow.DeepCopy(r.Row)).ToList(),
             RunSettings = Snapshot(_editor.RunSettings),
             Humanization = Snapshot(_editor.Humanization),
+            // Re-saving over an existing profile must not silently drop its shortcut.
+            Shortcut = ProfileList.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))?.Shortcut,
             SavedAtUtc = DateTimeOffset.UtcNow,
         };
 
@@ -922,6 +1151,21 @@ public class MainViewModel : ViewModelBase
         }
     }
 
+    public InputInjectionMethod SelectedInputMethod
+    {
+        get => _editor.RunSettings.InputMethod;
+        set
+        {
+            if (_editor.RunSettings.InputMethod == value)
+                return;
+            _editor.RunSettings.InputMethod = value;
+            OnPropertyChanged();
+            StatusMessage = value == InputInjectionMethod.NativeSyscall
+                ? "Input method: native syscall (NtUserInject*). Applied on the next run."
+                : "Input method: SendInput. Applied on the next run.";
+        }
+    }
+
     // -------------------------------------------------- humanization UI (US7)
 
     public bool DelayJitterEnabled
@@ -1000,10 +1244,12 @@ public class MainViewModel : ViewModelBase
         _editor.RunSettings.CycleCount = settings.CycleCount;
         _editor.RunSettings.DurationSeconds = settings.DurationSeconds;
         _editor.RunSettings.AbortOnManualMove = settings.AbortOnManualMove;
+        _editor.RunSettings.InputMethod = settings.InputMethod;
         OnPropertyChanged(nameof(SelectedRunMode));
         OnPropertyChanged(nameof(CycleCountText));
         OnPropertyChanged(nameof(DurationSecondsText));
         OnPropertyChanged(nameof(AbortOnManualMove));
+        OnPropertyChanged(nameof(SelectedInputMethod));
         OnPropertyChanged(nameof(IsCyclesInputVisible));
         OnPropertyChanged(nameof(IsDurationInputVisible));
     }

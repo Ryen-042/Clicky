@@ -6,7 +6,7 @@ using Clicky.Models;
 
 namespace Clicky.Services;
 
-public sealed record ProfileSummary(string Name, DateTimeOffset SavedAtUtc, int RowCount);
+public sealed record ProfileSummary(string Name, DateTimeOffset SavedAtUtc, int RowCount, string? Shortcut = null);
 
 public sealed record ProfileLoadResult(bool Success, Profile? Profile, string? Error);
 
@@ -56,7 +56,7 @@ public sealed class ProfileStore
                 if (result.Success && result.Profile is not null)
                 {
                     summaries.Add(new ProfileSummary(
-                        name, result.Profile.SavedAtUtc, result.Profile.Rows.Count));
+                        name, result.Profile.SavedAtUtc, result.Profile.Rows.Count, result.Profile.Shortcut));
                 }
                 else
                 {
@@ -149,6 +149,7 @@ public sealed class ProfileStore
             CycleCount = dto.RunSettings.CycleCount,
             DurationSeconds = dto.RunSettings.DurationSeconds,
             AbortOnManualMove = dto.RunSettings.AbortOnManualMove,
+            InputMethod = dto.RunSettings.InputMethod,
         };
         problems.AddRange(runSettings.Validate());
 
@@ -169,6 +170,7 @@ public sealed class ProfileStore
             {
                 ClickRowDto click => MapRow(click),
                 MoveRowDto move => MapRow(move),
+                KeyRowDto key => MapRow(key, problems),
                 _ => null,
             };
             if (row is null)
@@ -185,8 +187,19 @@ public sealed class ProfileStore
         if (problems.Count > 0)
             return new ProfileLoadResult(false, null, string.Join(" ", problems));
 
+        // A bad hand-edited shortcut must not make the whole profile unloadable: drop it.
+        string? shortcut = null;
+        if (!string.IsNullOrWhiteSpace(dto.Shortcut))
+        {
+            if (ShortcutParser.TryParse(dto.Shortcut, out _, out _, out string normalizedShortcut, out string shortcutError))
+                shortcut = normalizedShortcut;
+            else
+                _log.Warn($"Ignoring invalid shortcut '{dto.Shortcut}' in profile '{dto.Name}': {shortcutError}");
+        }
+
         return new ProfileLoadResult(true, new Profile
         {
+            Shortcut = shortcut,
             Name = dto.Name ?? string.Empty,
             SchemaVersion = dto.SchemaVersion,
             Rows = rows,
@@ -206,6 +219,30 @@ public sealed class ProfileStore
             Origin = dto.Origin,
             Button = dto.Button,
         };
+
+    private static KeyRow MapRow(KeyRowDto dto, List<string> problems)
+    {
+        var keys = new List<System.Windows.Input.Key>();
+        foreach (string name in dto.Keys ?? new List<string>())
+        {
+            if (KeyNames.TryParse(name, out var key))
+                keys.Add(key);
+            else
+                problems.Add($"Unknown key name '{name}'.");
+        }
+        return new KeyRow
+        {
+            Id = dto.Id,
+            X = dto.X,
+            Y = dto.Y,
+            DelayMs = dto.DelayMs,
+            Origin = dto.Origin,
+            Keys = keys,
+            Mode = dto.Mode,
+            HoldMs = dto.HoldMs,
+            GapMs = dto.GapMs,
+        };
+    }
 
     private static MoveRow MapRow(MoveRowDto dto)
         => new()
@@ -280,12 +317,14 @@ public sealed class ProfileStore
             SchemaVersion = profile.SchemaVersion,
             Name = profile.Name,
             SavedAtUtc = profile.SavedAtUtc,
+            Shortcut = profile.Shortcut,
             RunSettings = new RunSettingsFileDto
             {
                 Mode = profile.RunSettings.Mode,
                 CycleCount = profile.RunSettings.CycleCount,
                 DurationSeconds = profile.RunSettings.DurationSeconds,
                 AbortOnManualMove = profile.RunSettings.AbortOnManualMove,
+                InputMethod = profile.RunSettings.InputMethod,
             },
             Humanization = new HumanizationFileDto
             {
@@ -298,6 +337,19 @@ public sealed class ProfileStore
             {
                 switch (r)
                 {
+                    case KeyRow k:
+                        return (RowFileDto)new KeyRowDto
+                        {
+                            Id = k.Id,
+                            X = k.X,
+                            Y = k.Y,
+                            DelayMs = k.DelayMs,
+                            Origin = k.Origin,
+                            Keys = k.Keys.Select(KeyNames.Display).ToList(),
+                            Mode = k.Mode,
+                            HoldMs = k.HoldMs,
+                            GapMs = k.GapMs,
+                        };
                     case MoveRow m:
                         return (RowFileDto)new MoveRowDto
                         {
@@ -338,6 +390,7 @@ public sealed class ProfileFileDto
     public int SchemaVersion { get; set; }
     public string Name { get; set; } = string.Empty;
     public DateTimeOffset SavedAtUtc { get; set; }
+    public string? Shortcut { get; set; }
     public RunSettingsFileDto RunSettings { get; set; } = new();
     public HumanizationFileDto Humanization { get; set; } = new();
     public List<RowFileDto>? Rows { get; set; }
@@ -349,6 +402,7 @@ public sealed class RunSettingsFileDto
     public uint CycleCount { get; set; } = 1;
     public double DurationSeconds { get; set; } = 60;
     public bool AbortOnManualMove { get; set; }
+    public InputInjectionMethod InputMethod { get; set; } = InputInjectionMethod.SendInput;
 }
 
 public sealed class HumanizationFileDto
@@ -362,6 +416,7 @@ public sealed class HumanizationFileDto
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "rowType")]
 [JsonDerivedType(typeof(ClickRowDto), "Click")]
 [JsonDerivedType(typeof(MoveRowDto), "Move")]
+[JsonDerivedType(typeof(KeyRowDto), "Key")]
 public abstract class RowFileDto
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -374,6 +429,14 @@ public abstract class RowFileDto
 public sealed class ClickRowDto : RowFileDto
 {
     public MouseButton Button { get; set; } = MouseButton.Left;
+}
+
+public sealed class KeyRowDto : RowFileDto
+{
+    public List<string>? Keys { get; set; }
+    public KeyMode Mode { get; set; } = KeyMode.Sequence;
+    public int HoldMs { get; set; } = KeyRow.DefaultHoldMs;
+    public int GapMs { get; set; } = KeyRow.DefaultGapMs;
 }
 
 public sealed class MoveRowDto : RowFileDto

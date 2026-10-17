@@ -49,11 +49,64 @@ public sealed class ActionRowViewModel : ViewModelBase
     public bool IsRecorded => _row.Origin == RowOrigin.Recorded;
     public bool IsClick => _row is ClickRow;
     public bool IsMove => _row is MoveRow;
+    public bool IsKey => _row is KeyRow;
+    public bool HasPosition => _row is not KeyRow;
+
+    public string KeySummary => _row is KeyRow k
+        ? string.Join(k.Mode == KeyMode.Chord ? " + " : " → ", k.Keys.Select(KeyNames.Display))
+        : string.Empty;
+
+    public bool IsGapActive => _row is KeyRow { Mode: KeyMode.Sequence };
+
+    public KeyMode KeyMode
+    {
+        get => _row is KeyRow k ? k.Mode : KeyMode.Sequence;
+        set
+        {
+            if (_row is KeyRow k && k.Mode != value)
+            {
+                k.Mode = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(KeySummary));
+                OnPropertyChanged(nameof(IsGapActive));
+            }
+        }
+    }
+
+    public string HoldText
+    {
+        get => _row is KeyRow k ? k.HoldMs.ToString() : string.Empty;
+        set => SetKeyTiming(value, isHold: true);
+    }
+
+    public string GapText
+    {
+        get => _row is KeyRow k ? k.GapMs.ToString() : string.Empty;
+        set => SetKeyTiming(value, isHold: false);
+    }
+
+    private void SetKeyTiming(string text, bool isHold)
+    {
+        if (_row is not KeyRow k)
+            return;
+        int max = isHold ? KeyRow.MaxHoldMs : KeyRow.MaxGapMs;
+        string label = isHold ? "Hold time" : "Gap";
+        if (!int.TryParse(text, out int parsed) || parsed < 0 || parsed > max)
+            ReportProblem($"{label} must be a whole number between 0 and {max} ms.");
+        else if (isHold)
+            k.HoldMs = parsed;
+        else
+            k.GapMs = parsed;
+        OnPropertyChanged(isHold ? nameof(HoldText) : nameof(GapText));
+    }
+
+    public static KeyMode[] KeyModeValues { get; } = [KeyMode.Sequence, KeyMode.Chord];
 
     public string TypeLabel => _row.Type switch
     {
         ActionType.Click => "Click",
         ActionType.Move => "Move",
+        ActionType.Key => "Keys",
         _ => "?",
     };
 

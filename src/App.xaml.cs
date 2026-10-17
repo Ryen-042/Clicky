@@ -24,6 +24,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        ThemeService.Initialize();
 
         DispatcherUnhandledException += OnDispatcherUnhandledException;
 
@@ -45,6 +46,10 @@ public partial class App : Application
         ViewModel = new MainViewModel(RunState, Log, Desktop, Engine, Capture, Profiles, Elevation);
         ViewModel.ProfileNamePrompt = title => Views.PromptWindow.Show(title, "Profile name:");
         ErrorReporter.Initialize(ViewModel.SetStatus);
+        // Constitution II: injection failures must be surfaced, not logged-only. If a run
+        // started with the native syscall method degrades to SendInput, say so in the UI.
+        Injector.MethodFallback += message => ViewModel.SetStatus(
+            message + " Choose the SendInput input method if you need this on the current OS.");
         Overlays = new Views.OverlayCoordinator(ViewModel, Desktop);
         // NOTE: ClickObserved/MoveSampled fire on the capture hook thread. The view
         // model subscribes internally WITH dispatcher marshaling — never subscribe
@@ -55,12 +60,50 @@ public partial class App : Application
         MainWindow = window;
         window.Show();
 
+        ViewModel.KeyCapturePrompt = () =>
+        {
+            // Global shortcuts would swallow keys like F6-F12 before the dialog sees them.
+            SetHotkeysSuspended(true);
+            try { return Views.KeyCaptureWindow.Prompt(MainWindow); }
+            finally { SetHotkeysSuspended(false); }
+        };
+        ViewModel.ProfileBindingsChanged += RegisterProfileBindings;
+
         var results = Hotkeys.RegisterAll(HotkeyMap.Defaults);
         ViewModel.ReportHotkeyResults(results);
 
         Hotkeys.Pressed += OnHotkeyPressed;
+        Hotkeys.ProfilePressed += id => Dispatcher.BeginInvoke(() => ViewModel.OnProfileShortcutPressed(id));
 
         ViewModel.Initialize();
+    }
+
+    private int _hotkeySuspendCount;
+
+    /// <summary>
+    /// Temporarily unregisters every global shortcut (nestable) so UI that records key
+    /// presses receives them instead of triggering actions.
+    /// </summary>
+    internal void SetHotkeysSuspended(bool suspended)
+    {
+        if (suspended)
+        {
+            if (_hotkeySuspendCount++ == 0)
+                Hotkeys.UnregisterAll();
+        }
+        else if (_hotkeySuspendCount > 0 && --_hotkeySuspendCount == 0)
+        {
+            ViewModel.ReportHotkeyResults(Hotkeys.RegisterAll(HotkeyMap.Defaults));
+            RegisterProfileBindings();
+        }
+    }
+
+    private void RegisterProfileBindings()
+    {
+        if (_hotkeySuspendCount > 0)
+            return;
+        var bindings = ViewModel.BuildProfileBindings();
+        ViewModel.ReportProfileShortcutResults(Hotkeys.ReplaceProfileBindings(bindings));
     }
 
     private void OnHotkeyPressed(HotkeyId id)

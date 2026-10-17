@@ -4,6 +4,29 @@ public enum ActionType
 {
     Click,
     Move,
+    Key,
+}
+
+public enum KeyMode
+{
+    /// <summary>Press and release each key in turn (down, hold, up, gap, next key).</summary>
+    Sequence,
+    /// <summary>Hold every key down together, then release them all (e.g. Ctrl+C).</summary>
+    Chord,
+}
+
+public enum InputInjectionMethod
+{
+    /// <summary>Standard user32 SendInput (marks injected input, e.g. LLKHF_INJECTED).</summary>
+    SendInput,
+    /// <summary>
+    /// win32u NtUserInjectMouseInput/NtUserInjectKeyboardInput syscalls instead of the
+    /// user32 SendInput entry point. NOTE: measured on Windows 10/11, this still flags
+    /// events as injected (LLMHF_INJECTED / LLKHF_INJECTED) — it only bypasses user32's
+    /// SendInput code path, not the kernel-side injection marking. Falls back to SendInput
+    /// if the syscalls are unavailable or fail.
+    /// </summary>
+    NativeSyscall,
 }
 
 public enum MouseButton

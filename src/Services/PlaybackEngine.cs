@@ -52,6 +52,8 @@ public sealed class PlaybackEngine : IDisposable
 
         _gracefulStopRequested = false;
         _abortOnManualMove = bounded.RunSettings.AbortOnManualMove;
+        _injector.Method = bounded.RunSettings.InputMethod;
+        _log.Info($"Run input method: {bounded.RunSettings.InputMethod}.");
         _killCts?.Dispose();
         _killCts = new CancellationTokenSource();
 
@@ -177,6 +179,21 @@ public sealed class PlaybackEngine : IDisposable
                 _log.Info($"Click {click.Button} at ({x}, {y}).");
                 break;
             }
+            case KeyRow keys:
+            {
+                int hold = keys.HoldMs;
+                int gap = keys.GapMs;
+                if (humanization.DelayJitterEnabled)
+                {
+                    if (hold > 0)
+                        hold = ApplyJitter(hold, humanization.JitterPercent, _rng);
+                    if (gap > 0)
+                        gap = ApplyJitter(gap, humanization.JitterPercent, _rng);
+                }
+                _log.Info($"Keys {keys.Mode}: {string.Join(' ', keys.Keys.Select(KeyNames.Display))}.");
+                _injector.SendKeys(keys.Keys, keys.Mode, hold, gap, kill);
+                break;
+            }
             case MoveRow move:
                 if (move.StartClickButton is { } startButton)
                 {
@@ -225,6 +242,7 @@ public sealed class PlaybackEngine : IDisposable
             CycleCount = s.CycleCount,
             DurationSeconds = s.DurationSeconds,
             AbortOnManualMove = s.AbortOnManualMove,
+            InputMethod = s.InputMethod,
         };
 
     private static HumanizationSettings Clone(HumanizationSettings h)

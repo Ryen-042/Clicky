@@ -9,6 +9,7 @@ public sealed class RunSettings
     public uint CycleCount { get; set; } = 1;
     public double DurationSeconds { get; set; } = 60;
     public bool AbortOnManualMove { get; set; }
+    public InputInjectionMethod InputMethod { get; set; } = InputInjectionMethod.SendInput;
 
     public IReadOnlyList<string> Validate()
     {

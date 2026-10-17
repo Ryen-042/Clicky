@@ -23,6 +23,9 @@ public enum HotkeyModifiers
 
 public sealed record VKBinding(HotkeyId Id, string KeyName, uint VirtualKey, HotkeyModifiers Mods);
 
+/// <summary>A global shortcut that plays a saved profile directly.</summary>
+public sealed record ProfileBinding(int Id, string ProfileName, string Display, uint VirtualKey, HotkeyModifiers Mods);
+
 public static class HotkeyMap
 {
     public const uint FirstFunctionKeyVk = 0x70;
