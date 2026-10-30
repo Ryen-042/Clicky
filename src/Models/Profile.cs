@@ -12,6 +12,7 @@ public sealed class Profile
     public List<ActionRow> Rows { get; set; } = new();
     public RunSettings RunSettings { get; set; } = new();
     public HumanizationSettings Humanization { get; set; } = new();
+    public MovementDefaults Movement { get; set; } = new();
     public DateTimeOffset SavedAtUtc { get; set; } = DateTimeOffset.UtcNow;
 
     /// <summary>Optional global shortcut (e.g. "Ctrl+Alt+1") that plays this profile directly.</summary>

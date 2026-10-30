@@ -18,8 +18,8 @@ public class PlaybackFixesTests
         public void Click(MouseButton button, int x, int y) => Interlocked.Increment(ref Clicks);
         public void MoveTo(int x, int y) { }
         public InputInjectionMethod Method { get; set; } = InputInjectionMethod.SendInput;
-        public void SendPath(IReadOnlyList<PointSample> points, SpeedMode mode, double fixedSpeedPxPerSec, CancellationToken kill) { }
-        public void SendDrag(MouseButton button, IReadOnlyList<PointSample> points, SpeedMode mode, double fixedSpeedPxPerSec, CancellationToken kill) { }
+        public void SendPath(IReadOnlyList<PointSample> points, SpeedMode mode, double fixedSpeedPxPerSec, CancellationToken kill, double realTimeScale = 1.0) { }
+        public void SendDrag(MouseButton button, IReadOnlyList<PointSample> points, SpeedMode mode, double fixedSpeedPxPerSec, CancellationToken kill, double realTimeScale = 1.0) { }
         public int KeyCalls;
         public int LastHold;
         public int LastGap;
@@ -46,6 +46,23 @@ public class PlaybackFixesTests
 
     private static void WaitIdle(RunStateService state)
         => SpinWait.SpinUntil(() => state.Current == RunPhase.Idle, TimeSpan.FromSeconds(5));
+
+    [Fact]
+    public void DisabledRows_AreSkipped_AndAllDisabledPlanDoesNotStart()
+    {
+        var (engine, injector, state, log) = Create();
+        using (log)
+        using (engine)
+        {
+            Assert.False(engine.TryStart(Plan(RunMode.Cycles, new ClickRow { X = 1, Y = 1, Enabled = false })));
+
+            Assert.True(engine.TryStart(Plan(RunMode.Cycles,
+                new ClickRow { X = 1, Y = 1, Enabled = false },
+                new ClickRow { X = 2, Y = 2 })));
+            WaitIdle(state);
+            Assert.Equal(1, injector.Clicks);
+        }
+    }
 
     [Fact]
     public void GracefulStop_DuringDelay_DoesNotFireTheWaitingAction()

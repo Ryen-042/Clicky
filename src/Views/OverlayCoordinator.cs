@@ -114,6 +114,7 @@ public sealed class OverlayCoordinator : IDisposable
         foreach (var row in rows)
         {
             hash.Add(row.Id);
+            hash.Add(row.Enabled);
             hash.Add(row.X);
             hash.Add(row.Y);
             if (row is ClickRow click)

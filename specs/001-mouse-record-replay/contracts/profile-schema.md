@@ -27,7 +27,13 @@ bump and migration notes.
     "mode": "Cycles",              // "Cycles" | "Duration" | "Infinite"
     "cycleCount": 5,               // used when mode = Cycles; >= 1
     "durationSeconds": 60.0,       // used when mode = Duration; > 0
-    "abortOnManualMove": false
+    "abortOnManualMove": false,
+    "startDelaySeconds": 5         // 0..3600; wait before the first action (0 = immediately); default 5
+  },
+  "movement": {                    // optional; defaults for newly recorded movement rows
+    "speedMode": "RealTime",       // "Fixed" | "RealTime"
+    "fixedSpeedPxPerSec": 500.0,
+    "realTimeScale": 1.0           // 0.1..10; RealTime speed multiplier (2 = twice as fast)
   },
   "humanization": {
     "delayJitterEnabled": true,
@@ -43,6 +49,8 @@ bump and migration notes.
       "y": 340,
       "delayMs": 250,
       "origin": "Recorded",        // "Manual" | "Recorded" (presentation only)
+      "enabled": true,             // optional, default true; false = kept but skipped during playback
+      "group": null,               // optional label (max 64 chars) tying rows together; no playback effect
       "button": "Left"             // "Left"|"Right"|"Middle"|"X1"|"X2"
     },
     {
@@ -54,6 +62,7 @@ bump and migration notes.
       "origin": "Manual",
       "speedMode": "RealTime",     // "Fixed" | "RealTime"
       "fixedSpeedPxPerSec": 500.0,
+      "realTimeScale": 1.0,        // optional, default 1.0; multiplies RealTime playback speed (0.1..10)
       "endClickButton": null,      // or a MouseButton string when segment closed on click
       "startClickButton": null,    // or a MouseButton string for a drag: button held from path start through end
       "points": [

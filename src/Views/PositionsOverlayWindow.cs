@@ -66,6 +66,8 @@ public sealed class PositionsOverlayWindow : OverlayWindowBase
         for (int i = 0; i < _rows.Count; i++)
         {
             int number = i + 1;
+            if (!_rows[i].Enabled)
+                continue;
             switch (_rows[i])
             {
                 case ClickRow click:

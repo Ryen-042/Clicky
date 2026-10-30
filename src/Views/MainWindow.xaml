@@ -7,7 +7,7 @@
         xmlns:infra="clr-namespace:Clicky.Infrastructure"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
-        Title="Clicky" Height="640" Width="1020" MinHeight="420" MinWidth="960"
+        Title="Clicky" Height="680" Width="1100" MinHeight="460" MinWidth="1040"
         Topmost="{Binding AlwaysOnTop}"
         WindowStartupLocation="CenterScreen">
     <Window.Resources>
@@ -25,6 +25,16 @@
             </Style.Triggers>
         </Style>
         <!-- The stock GroupBox template hard-codes a white border, so draw our own. -->
+        <Style x:Key="BarButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Padding" Value="8,3"/>
+            <Setter Property="Margin" Value="2"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.4"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
         <Style x:Key="RowIconButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Width" Value="26"/>
             <Setter Property="Height" Value="24"/>
@@ -213,10 +223,66 @@
                 <TextBlock DockPanel.Dock="Top" FontWeight="Bold" Margin="2,0,0,4">
                     <Run Text="Sequence — "/><Run Text="{Binding RowCountText, Mode=OneWay}"/>
                 </TextBlock>
+                <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}"
+                        BorderThickness="1" CornerRadius="4" Padding="6,4" Margin="0,0,0,4">
+                    <StackPanel>
+                        <WrapPanel VerticalAlignment="Center">
+                            <TextBlock Text="Movement speed" FontWeight="SemiBold" VerticalAlignment="Center" Margin="2,0,8,0"/>
+                            <ComboBox Width="108" Height="24" VerticalAlignment="Center"
+                                      ItemsSource="{x:Static vm:ActionRowViewModel.SpeedModeValues}"
+                                      SelectedItem="{Binding MoveSpeedMode}"
+                                      ToolTip="Fixed = constant px/s; RealTime = the recorded timing. Also used for newly recorded movement and saved with the profile."/>
+                            <StackPanel Orientation="Horizontal" Margin="6,0,0,0"
+                                        Visibility="{Binding IsMoveDefaultFixed, Converter={StaticResource BoolToVis}}">
+                                <TextBox Width="60" Height="24" VerticalContentAlignment="Center"
+                                         Text="{Binding MoveSpeedText, UpdateSourceTrigger=LostFocus}"
+                                         ToolTip="Fixed speed in pixels per second"/>
+                                <TextBlock Text="px/s" Margin="4,0,0,0" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="6,0,0,0"
+                                        Visibility="{Binding IsMoveDefaultFixed, Converter={StaticResource InverseBoolToVis}}">
+                                <TextBlock Text="×" VerticalAlignment="Center" Margin="0,0,3,0"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                <TextBox Width="52" Height="24" VerticalContentAlignment="Center"
+                                         Text="{Binding MoveScaleText, UpdateSourceTrigger=LostFocus}"
+                                         ToolTip="Speed multiplier for recorded timing: 1 = as recorded, 2 = twice as fast, 0.5 = half speed"/>
+                            </StackPanel>
+                            <Button Style="{StaticResource BarButton}" Margin="8,2,2,2"
+                                    Content="{Binding ApplySpeedLabel}" Command="{Binding ApplyMoveSpeedCommand}"
+                                    ToolTip="Write these settings to the ticked movement rows (all movement rows when none is ticked)."/>
+                        </WrapPanel>
+                        <WrapPanel Margin="0,4,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding SelectionText}" FontWeight="SemiBold" VerticalAlignment="Center"
+                                       Margin="2,0,8,0" MinWidth="80"/>
+                            <Button Style="{StaticResource BarButton}" Content="Enable" Command="{Binding EnableSelectedCommand}"
+                                    ToolTip="Include the ticked rows in playback"/>
+                            <Button Style="{StaticResource BarButton}" Content="Disable" Command="{Binding DisableSelectedCommand}"
+                                    ToolTip="Keep the ticked rows but skip them during playback"/>
+                            <Button Style="{StaticResource BarButton}" Content="Group…" Command="{Binding GroupSelectedCommand}"
+                                    ToolTip="Name the ticked rows as a group and gather them together"/>
+                            <Button Style="{StaticResource BarButton}" Content="Ungroup" Command="{Binding UngroupSelectedCommand}"/>
+                            <Button Style="{StaticResource BarButton}" Content="Select group" Command="{Binding SelectGroupCommand}"
+                                    ToolTip="Tick every row that shares a group with a ticked row"/>
+                            <Button Style="{StaticResource BarButton}" Content="Duplicate" Command="{Binding DuplicateSelectedCommand}"/>
+                            <Button Style="{StaticResource BarButton}" Content="▲" FontFamily="Segoe UI Symbol"
+                                    Command="{Binding MoveSelectedUpCommand}" ToolTip="Move the ticked rows up"/>
+                            <Button Style="{StaticResource BarButton}" Content="▼" FontFamily="Segoe UI Symbol"
+                                    Command="{Binding MoveSelectedDownCommand}" ToolTip="Move the ticked rows down"/>
+                            <Button Style="{StaticResource BarButton}" Content="Delete" Command="{Binding DeleteSelectedCommand}"/>
+                            <TextBlock Text="Delay ms" VerticalAlignment="Center" Margin="10,0,4,0"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                            <TextBox Width="60" Height="24" VerticalContentAlignment="Center"
+                                     Text="{Binding BulkDelayText, UpdateSourceTrigger=PropertyChanged}"/>
+                            <Button Style="{StaticResource BarButton}" Content="Set" Command="{Binding SetDelaySelectedCommand}"
+                                    ToolTip="Set the delay of every ticked row"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
                 <Border DockPanel.Dock="Top" Background="{DynamicResource ControlFillColorDefaultBrush}" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="6,3">
                     <Grid>
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="34"/>
+                            <ColumnDefinition Width="58"/>
                             <ColumnDefinition Width="66"/>
                             <ColumnDefinition Width="96"/>
                             <ColumnDefinition Width="60"/>
@@ -225,7 +291,11 @@
                             <ColumnDefinition Width="88"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="#" FontWeight="SemiBold"/>
+                        <StackPanel Orientation="Horizontal">
+                            <CheckBox MinWidth="0" Width="22" Padding="0" Margin="0,0,4,0" VerticalAlignment="Center"
+                                      IsChecked="{Binding AllSelected}" ToolTip="Tick / untick every row"/>
+                            <TextBlock Text="#" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        </StackPanel>
                         <TextBlock Grid.Column="1" Text="Type" FontWeight="SemiBold"/>
                         <TextBlock Grid.Column="2" Text="Edit / Reorder" FontWeight="SemiBold"/>
                         <TextBlock Grid.Column="3" Text="X" FontWeight="SemiBold"/>
@@ -263,7 +333,7 @@
                             <Border x:Name="RowBorder" Padding="6,4" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="34"/>
+                                        <ColumnDefinition Width="58"/>
                                         <ColumnDefinition Width="66"/>
                                         <ColumnDefinition Width="96"/>
                                         <ColumnDefinition Width="60"/>
@@ -273,8 +343,12 @@
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
 
-                                    <TextBlock Text="{Binding Number}" VerticalAlignment="Center"
-                                               FontWeight="Bold" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <CheckBox MinWidth="0" Width="22" Padding="0" Margin="0,0,4,0" VerticalAlignment="Center"
+                                                  IsChecked="{Binding IsSelected}" ToolTip="Tick to include this row in the bulk actions above"/>
+                                        <TextBlock Text="{Binding Number}" VerticalAlignment="Center"
+                                                   FontWeight="Bold" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                    </StackPanel>
 
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                         <TextBlock Text="{Binding TypeLabel}" FontWeight="SemiBold"/>
@@ -282,6 +356,9 @@
                                                    Foreground="{DynamicResource SystemFillColorCautionBrush}" Visibility="Collapsed"/>
                                         <TextBlock x:Name="EndClickBadge" Text="+ click at end" FontSize="10"
                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" Visibility="Collapsed"/>
+                                        <TextBlock x:Name="GroupBadge" Text="{Binding Group, StringFormat='▸ {0}'}" FontSize="10"
+                                                   Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                                   TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
                                         <TextBlock x:Name="StartDragBadge" Text="drag (hold from start)" FontSize="10"
                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" Visibility="Collapsed"/>
                                     </StackPanel>
@@ -340,15 +417,24 @@
                                     <!-- move-only editors -->
                                     <StackPanel Grid.Column="7" Orientation="Horizontal" VerticalAlignment="Center"
                                                 x:Name="MoveEditors" Visibility="Collapsed">
-                                        <ComboBox Width="78" Height="22" VerticalAlignment="Center"
+                                        <ComboBox Width="104" Height="22" VerticalAlignment="Center"
                                                   ItemsSource="{x:Static vm:ActionRowViewModel.SpeedModeValues}"
                                                   SelectedItem="{Binding SpeedMode}"
                                                   ToolTip="Fixed = constant speed; Real-time = recorded timing"/>
-                                        <TextBox Width="56" Height="22" Margin="4,0,0,0" VerticalContentAlignment="Center"
-                                                 Text="{Binding FixedSpeedPxPerSec, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0}}"
-                                                 IsEnabled="{Binding IsFixedSpeedActive}"
-                                                 ToolTip="Fixed speed (px per second)"/>
-                                        <TextBlock Text="px/s" Margin="3,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                        <StackPanel Orientation="Horizontal"
+                                                    Visibility="{Binding IsFixedSpeedActive, Converter={StaticResource BoolToVis}}">
+                                            <TextBox Width="56" Height="22" Margin="4,0,0,0" VerticalContentAlignment="Center"
+                                                     Text="{Binding FixedSpeedPxPerSec, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0}}"
+                                                     ToolTip="Fixed speed (px per second)"/>
+                                            <TextBlock Text="px/s" Margin="3,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal"
+                                                    Visibility="{Binding IsRealTimeActive, Converter={StaticResource BoolToVis}}">
+                                            <TextBlock Text="×" Margin="6,0,3,0" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                            <TextBox Width="52" Height="22" VerticalContentAlignment="Center"
+                                                     Text="{Binding ScaleText, UpdateSourceTrigger=LostFocus}"
+                                                     ToolTip="Speed multiplier for the recorded timing (1 = as recorded, 2 = twice as fast)"/>
+                                        </StackPanel>
                                     </StackPanel>
                                 </Grid>
                             </Border>
@@ -356,6 +442,9 @@
                                 <DataTrigger Binding="{Binding Origin}" Value="Recorded">
                                     <Setter TargetName="RowBorder" Property="Background" Value="{DynamicResource SystemFillColorCautionBackgroundBrush}"/>
                                     <Setter TargetName="RecBadge" Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding HasGroup}" Value="True">
+                                    <Setter TargetName="GroupBadge" Property="Visibility" Value="Visible"/>
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding HasEndClick}" Value="True">
                                     <Setter TargetName="EndClickBadge" Property="Visibility" Value="Visible"/>
@@ -378,6 +467,12 @@
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding IsClick}" Value="False">
                                     <Setter TargetName="ButtonCombo" Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding RowEnabled}" Value="False">
+                                    <Setter TargetName="RowBorder" Property="Opacity" Value="0.45"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                    <Setter TargetName="RowBorder" Property="Background" Value="#33509CF5"/>
                                 </DataTrigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>
@@ -408,6 +503,11 @@
                             <TextBox Height="22" VerticalContentAlignment="Center"
                                      Text="{Binding DurationSecondsText, UpdateSourceTrigger=LostFocus}"
                                      Visibility="{Binding IsDurationInputVisible, Converter={StaticResource BoolToVis}}"/>
+                            <TextBlock Text="Start delay (seconds)" FontSize="11" Margin="0,6,0,0"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                            <TextBox Height="22" VerticalContentAlignment="Center"
+                                     Text="{Binding StartDelayText, UpdateSourceTrigger=LostFocus}"
+                                     ToolTip="Time between pressing Start (or a profile shortcut) and the first action, so you can switch to the target window. 0 starts immediately; Stop or Kill cancels the countdown."/>
                             <TextBlock Text="Input method" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,6,0,0"/>
                             <ComboBox ItemsSource="{x:Static vm:MainViewModel.InputMethods}"
                                       SelectedItem="{Binding SelectedInputMethod}"

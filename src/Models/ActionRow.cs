@@ -6,12 +6,15 @@ public abstract class ActionRow
 {
     public const int MaxDelayMs = 3_600_000;
 
-    public static ActionRow DeepCopy(ActionRow row)
-        => row switch
+    /// <summary>Copies a row; <paramref name="newId"/> gives the copy a fresh id (for duplicates).</summary>
+    public static ActionRow DeepCopy(ActionRow row, bool newId = false)
+    {
+        Guid id = newId ? Guid.NewGuid() : row.Id;
+        ActionRow copy = row switch
         {
             MoveRow m => new MoveRow
             {
-                Id = m.Id,
+                Id = id,
                 X = m.X,
                 Y = m.Y,
                 DelayMs = m.DelayMs,
@@ -19,12 +22,13 @@ public abstract class ActionRow
                 Points = m.Points.Select(p => p with { }).ToList(),
                 SpeedMode = m.SpeedMode,
                 FixedSpeedPxPerSec = m.FixedSpeedPxPerSec,
+                RealTimeScale = m.RealTimeScale,
                 EndClickButton = m.EndClickButton,
                 StartClickButton = m.StartClickButton,
             },
             KeyRow k => new KeyRow
             {
-                Id = k.Id,
+                Id = id,
                 X = k.X,
                 Y = k.Y,
                 DelayMs = k.DelayMs,
@@ -36,7 +40,7 @@ public abstract class ActionRow
             },
             ClickRow c => new ClickRow
             {
-                Id = c.Id,
+                Id = id,
                 X = c.X,
                 Y = c.Y,
                 DelayMs = c.DelayMs,
@@ -45,6 +49,10 @@ public abstract class ActionRow
             },
             _ => throw new InvalidOperationException($"Unknown row type: {row.GetType().Name}"),
         };
+        copy.Enabled = row.Enabled;
+        copy.Group = row.Group;
+        return copy;
+    }
 
     public Guid Id { get; init; } = Guid.NewGuid();
     public abstract ActionType Type { get; }
@@ -52,6 +60,14 @@ public abstract class ActionRow
     public int Y { get; set; }
     public int DelayMs { get; set; }
     public RowOrigin Origin { get; init; } = RowOrigin.Manual;
+
+    /// <summary>Disabled rows stay in the sequence but are skipped during playback.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Optional label that ties rows together (organisation only; no playback effect).</summary>
+    public string? Group { get; set; }
+
+    public const int MaxGroupNameLength = 64;
 
     public virtual IReadOnlyList<string> Validate(Rect bounds)
     {
@@ -116,6 +132,13 @@ public sealed class MoveRow : ActionRow
     public List<PointSample> Points { get; set; } = new();
     public SpeedMode SpeedMode { get; set; } = SpeedMode.Fixed;
     public double FixedSpeedPxPerSec { get; set; } = 500;
+
+    public const double MinRealTimeScale = 0.1;
+    public const double MaxRealTimeScale = 10;
+
+    /// <summary>RealTime playback speed multiplier: 2 = twice as fast as recorded.</summary>
+    public double RealTimeScale { get; set; } = 1.0;
+
     public MouseButton? EndClickButton { get; set; }
     public MouseButton? StartClickButton { get; set; }
 
@@ -157,6 +180,8 @@ public sealed class MoveRow : ActionRow
         var problems = new List<string>(base.Validate(bounds));
         if (FixedSpeedPxPerSec <= 0)
             problems.Add("Fixed speed must be greater than 0 px/second.");
+        if (RealTimeScale < MinRealTimeScale || RealTimeScale > MaxRealTimeScale)
+            problems.Add($"RealTime speed multiplier must be between {MinRealTimeScale} and {MaxRealTimeScale}.");
         if (Points.Count < 2)
         {
             problems.Add("A movement row needs at least 2 path points.");

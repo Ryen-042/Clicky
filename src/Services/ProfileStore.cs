@@ -149,9 +149,18 @@ public sealed class ProfileStore
             CycleCount = dto.RunSettings.CycleCount,
             DurationSeconds = dto.RunSettings.DurationSeconds,
             AbortOnManualMove = dto.RunSettings.AbortOnManualMove,
+            StartDelaySeconds = dto.RunSettings.StartDelaySeconds,
             InputMethod = dto.RunSettings.InputMethod,
         };
         problems.AddRange(runSettings.Validate());
+
+        var movement = new MovementDefaults
+        {
+            SpeedMode = dto.Movement?.SpeedMode ?? SpeedMode.RealTime,
+            FixedSpeedPxPerSec = dto.Movement?.FixedSpeedPxPerSec ?? 500,
+            RealTimeScale = dto.Movement?.RealTimeScale ?? 1.0,
+        };
+        problems.AddRange(movement.Validate());
 
         var humanization = new HumanizationSettings
         {
@@ -180,6 +189,10 @@ public sealed class ProfileStore
             }
             if (!seenIds.Add(row.Id))
                 problems.Add($"Duplicate row id {row.Id}.");
+            row.Enabled = rowDto.Enabled;
+            row.Group = string.IsNullOrWhiteSpace(rowDto.Group)
+                ? null
+                : rowDto.Group.Trim()[..Math.Min(rowDto.Group.Trim().Length, ActionRow.MaxGroupNameLength)];
             problems.AddRange(row.Validate(bounds));
             rows.Add(row);
         }
@@ -205,6 +218,7 @@ public sealed class ProfileStore
             Rows = rows,
             RunSettings = runSettings,
             Humanization = humanization,
+            Movement = movement,
             SavedAtUtc = dto.SavedAtUtc,
         }, null);
     }
@@ -254,6 +268,7 @@ public sealed class ProfileStore
             Origin = dto.Origin,
             SpeedMode = dto.SpeedMode,
             FixedSpeedPxPerSec = dto.FixedSpeedPxPerSec,
+            RealTimeScale = dto.RealTimeScale,
             EndClickButton = dto.EndClickButton,
             StartClickButton = dto.StartClickButton,
             Points = dto.Points?
@@ -324,7 +339,14 @@ public sealed class ProfileStore
                 CycleCount = profile.RunSettings.CycleCount,
                 DurationSeconds = profile.RunSettings.DurationSeconds,
                 AbortOnManualMove = profile.RunSettings.AbortOnManualMove,
+                StartDelaySeconds = profile.RunSettings.StartDelaySeconds,
                 InputMethod = profile.RunSettings.InputMethod,
+            },
+            Movement = new MovementFileDto
+            {
+                SpeedMode = profile.Movement.SpeedMode,
+                FixedSpeedPxPerSec = profile.Movement.FixedSpeedPxPerSec,
+                RealTimeScale = profile.Movement.RealTimeScale,
             },
             Humanization = new HumanizationFileDto
             {
@@ -360,6 +382,7 @@ public sealed class ProfileStore
                             Origin = m.Origin,
                             SpeedMode = m.SpeedMode,
                             FixedSpeedPxPerSec = m.FixedSpeedPxPerSec,
+                            RealTimeScale = m.RealTimeScale,
                             EndClickButton = m.EndClickButton,
                             StartClickButton = m.StartClickButton,
                             Points = m.Points.Select(p => new PointSampleFileDto
@@ -381,6 +404,11 @@ public sealed class ProfileStore
                             Button = c.Button,
                         };
                 }
+            }).Zip(profile.Rows, (dto, r) =>
+            {
+                dto.Enabled = r.Enabled;
+                dto.Group = r.Group;
+                return dto;
             }).ToList(),
         };
 }
@@ -393,6 +421,7 @@ public sealed class ProfileFileDto
     public string? Shortcut { get; set; }
     public RunSettingsFileDto RunSettings { get; set; } = new();
     public HumanizationFileDto Humanization { get; set; } = new();
+    public MovementFileDto? Movement { get; set; }
     public List<RowFileDto>? Rows { get; set; }
 }
 
@@ -402,7 +431,15 @@ public sealed class RunSettingsFileDto
     public uint CycleCount { get; set; } = 1;
     public double DurationSeconds { get; set; } = 60;
     public bool AbortOnManualMove { get; set; }
+    public int StartDelaySeconds { get; set; } = 5;
     public InputInjectionMethod InputMethod { get; set; } = InputInjectionMethod.SendInput;
+}
+
+public sealed class MovementFileDto
+{
+    public SpeedMode SpeedMode { get; set; } = SpeedMode.RealTime;
+    public double FixedSpeedPxPerSec { get; set; } = 500;
+    public double RealTimeScale { get; set; } = 1.0;
 }
 
 public sealed class HumanizationFileDto
@@ -424,6 +461,8 @@ public abstract class RowFileDto
     public int Y { get; set; }
     public int DelayMs { get; set; }
     public RowOrigin Origin { get; set; } = RowOrigin.Manual;
+    public bool Enabled { get; set; } = true;
+    public string? Group { get; set; }
 }
 
 public sealed class ClickRowDto : RowFileDto
@@ -443,6 +482,7 @@ public sealed class MoveRowDto : RowFileDto
 {
     public SpeedMode SpeedMode { get; set; } = SpeedMode.Fixed;
     public double FixedSpeedPxPerSec { get; set; } = 500;
+    public double RealTimeScale { get; set; } = 1.0;
     public MouseButton? EndClickButton { get; set; }
     public MouseButton? StartClickButton { get; set; }
     public List<PointSampleFileDto>? Points { get; set; }

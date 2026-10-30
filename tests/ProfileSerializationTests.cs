@@ -195,6 +195,43 @@ public sealed class ProfileSerializationTests : IDisposable
     }
 
     [Fact]
+    public void RoundTrip_KeepsEnabledGroupScaleMovementDefaultsAndStartDelay()
+    {
+        var profile = MakeProfile("Extras");
+        profile.Rows[0].Enabled = false;
+        profile.Rows[0].Group = "Login";
+        profile.Rows.Add(new MoveRow
+        {
+            X = 20, Y = 20, SpeedMode = SpeedMode.RealTime, RealTimeScale = 2.5,
+            Points = [new PointSample(10, 10, 0), new PointSample(20, 20, 50)],
+        });
+        profile.RunSettings.StartDelaySeconds = 0;
+        profile.Movement = new MovementDefaults { SpeedMode = SpeedMode.Fixed, FixedSpeedPxPerSec = 900, RealTimeScale = 0.5 };
+
+        Assert.True(_store.TrySave(profile, out string saveError), saveError);
+        var loaded = _store.Read("Extras").Profile!;
+
+        Assert.False(loaded.Rows[0].Enabled);
+        Assert.Equal("Login", loaded.Rows[0].Group);
+        Assert.Equal(2.5, Assert.IsType<MoveRow>(loaded.Rows[^1]).RealTimeScale);
+        Assert.Equal(0, loaded.RunSettings.StartDelaySeconds);
+        Assert.Equal(SpeedMode.Fixed, loaded.Movement.SpeedMode);
+        Assert.Equal(900, loaded.Movement.FixedSpeedPxPerSec);
+        Assert.Equal(0.5, loaded.Movement.RealTimeScale);
+    }
+
+    [Fact]
+    public void DeepCopy_WithNewId_KeepsContentButNotIdentity()
+    {
+        var row = new ClickRow { X = 5, Y = 6, Enabled = false, Group = "G" };
+        var copy = ActionRow.DeepCopy(row, newId: true);
+        Assert.NotEqual(row.Id, copy.Id);
+        Assert.False(copy.Enabled);
+        Assert.Equal("G", copy.Group);
+        Assert.Equal(row.Id, ActionRow.DeepCopy(row).Id);
+    }
+
+    [Fact]
     public void TrySave_RejectsInvalidNames()
     {
         Assert.False(_store.TrySave(MakeProfile("bad:name"), out string error));

@@ -11,7 +11,7 @@ using MouseButton = Clicky.Models.MouseButton;
 
 namespace Clicky.ViewModels;
 
-public class MainViewModel : ViewModelBase
+public partial class MainViewModel : ViewModelBase
 {
     private readonly RunStateService _runState;
     private readonly LogService _log;
@@ -67,6 +67,7 @@ public class MainViewModel : ViewModelBase
         {
             OnPropertyChanged(nameof(HasRows));
             OnPropertyChanged(nameof(RowCountText));
+            OnRowSelectionChanged();
             ScheduleRenumber();
             // Deferred: a synchronous InvalidateRequerySuggested here runs command
             // queries re-entrantly inside the CollectionChanged dispatch, which can
@@ -75,6 +76,7 @@ public class MainViewModel : ViewModelBase
                 () => CommandManager.InvalidateRequerySuggested());
         };
 
+        InitSelectionCommands();
         PickPositionCommand = new RelayCommand(TogglePickPosition, () => IsCaptureAvailable && (_picking || !_engine.IsRunning));
         RecordToggleCommand = new RelayCommand(ToggleRecording, () => IsCaptureAvailable && (_recording || !_engine.IsRunning));
         StartRunCommand = new RelayCommand(TryStartRun, () => !_recording && !_picking);
@@ -226,6 +228,7 @@ public class MainViewModel : ViewModelBase
 
     public void TogglePickPosition()
     {
+        CancelPendingStart();
         if (!EnsureCaptureAvailable())
             return;
         if (_picking)
@@ -260,6 +263,7 @@ public class MainViewModel : ViewModelBase
 
     public void ToggleRecording()
     {
+        CancelPendingStart();
         if (!EnsureCaptureAvailable())
             return;
         if (_recording)
@@ -637,8 +641,9 @@ public class MainViewModel : ViewModelBase
             X = last.X,
             Y = last.Y,
             DelayMs = TakeDelay(_segmentStartMs, _segmentStartMs + last.TOffsetMs),
-            SpeedMode = SpeedMode.Fixed,
-            FixedSpeedPxPerSec = 500,
+            SpeedMode = _editor.Movement.SpeedMode,
+            FixedSpeedPxPerSec = _editor.Movement.FixedSpeedPxPerSec,
+            RealTimeScale = _editor.Movement.RealTimeScale,
             EndClickButton = endClick,
             Origin = RowOrigin.Recorded,
         };
@@ -677,8 +682,9 @@ public class MainViewModel : ViewModelBase
             X = last.X,
             Y = last.Y,
             DelayMs = TakeDelay(down.TimestampMs, down.TimestampMs + last.TOffsetMs),
-            SpeedMode = SpeedMode.Fixed,
-            FixedSpeedPxPerSec = 500,
+            SpeedMode = _editor.Movement.SpeedMode,
+            FixedSpeedPxPerSec = _editor.Movement.FixedSpeedPxPerSec,
+            RealTimeScale = _editor.Movement.RealTimeScale,
             StartClickButton = down.Button,
             Origin = RowOrigin.Recorded,
         };
@@ -703,6 +709,11 @@ public class MainViewModel : ViewModelBase
 
     public void TryStartRun()
     {
+        if (IsStartPending)
+        {
+            StatusMessage = "Start already pending — wait for the countdown or cancel it with Stop.";
+            return;
+        }
         if (_engine.IsRunning)
         {
             StatusMessage = "Start ignored — a run is already active (stop or kill first).";
@@ -756,8 +767,73 @@ public class MainViewModel : ViewModelBase
         LaunchPlan(plan, DescribeMode(_editor.RunSettings));
     }
 
-    private void LaunchPlan(SequencePlan plan, string description)
+    private CancellationTokenSource? _startCountdown;
+
+    /// <summary>True while the start delay is counting down (nothing is running yet).</summary>
+    public bool IsStartPending => _startCountdown is not null;
+
+    /// <summary>Cancels a pending delayed start; false if none was pending.</summary>
+    public bool CancelPendingStart()
     {
+        var countdown = _startCountdown;
+        if (countdown is null)
+            return false;
+        try { countdown.Cancel(); } catch (ObjectDisposedException) { }
+        return true;
+    }
+
+    private async void LaunchPlan(SequencePlan plan, string description)
+    {
+        // A run that can fire hundreds of inputs per second must always be stoppable.
+        if (_failedHotkeys.Contains(HotkeyId.Kill) && _failedHotkeys.Contains(HotkeyId.StopRun)
+            && !plan.RunSettings.AbortOnManualMove)
+        {
+            string message = "Run not started: neither the Stop nor the Kill shortcut could be registered "
+                + "(another program or an older Clicky window is probably using them), so you would have "
+                + "no way to stop it. Reassign them in the Shortcuts tab, or enable "
+                + "\"Abort run on manual mouse move\" and try again.";
+            ErrorReporter.Warn(_log, message);
+            MessageBox.Show(message, "Clicky", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (!plan.Rows.Any(r => r.Enabled))
+        {
+            StatusMessage = "Cannot start: every row is disabled.";
+            return;
+        }
+
+        int delay = plan.RunSettings.StartDelaySeconds;
+        if (delay > 0)
+        {
+            var countdown = new CancellationTokenSource();
+            _startCountdown = countdown;
+            string cancelKey = Shortcuts[nameof(HotkeyId.StopRun)].Text;
+            try
+            {
+                for (int remaining = delay; remaining > 0; remaining--)
+                {
+                    StatusMessage = $"Starting in {remaining} s — switch to your target window ({cancelKey} cancels).";
+                    await Task.Delay(1000, countdown.Token);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                StatusMessage = "Start cancelled.";
+                return;
+            }
+            finally
+            {
+                _startCountdown = null;
+                countdown.Dispose();
+            }
+
+            if (_recording || _picking || _engine.IsRunning)
+            {
+                StatusMessage = "Start cancelled — recording, picking or another run began during the delay.";
+                return;
+            }
+        }
+
         if (!_engine.TryStart(plan))
             return;
 
@@ -767,6 +843,8 @@ public class MainViewModel : ViewModelBase
 
     public void RequestGracefulStop()
     {
+        if (CancelPendingStart())
+            return;
         if (!_engine.IsRunning)
         {
             StatusMessage = "No run is active.";
@@ -777,13 +855,19 @@ public class MainViewModel : ViewModelBase
 
     public void KillRun()
     {
+        if (CancelPendingStart())
+            return;
         if (_runState.Current == RunPhase.Idle)
             return;
         _engine.Kill();
     }
 
     public void NotifyGracefulStopRequested()
-        => StatusMessage = "Stopping — finishing the current action, then halting.";
+    {
+        if (CancelPendingStart())
+            return;
+        StatusMessage = "Stopping — finishing the current action, then halting.";
+    }
 
     private static RunSettings Snapshot(RunSettings s)
         => new()
@@ -792,6 +876,7 @@ public class MainViewModel : ViewModelBase
             CycleCount = s.CycleCount,
             DurationSeconds = s.DurationSeconds,
             AbortOnManualMove = s.AbortOnManualMove,
+            StartDelaySeconds = s.StartDelaySeconds,
             InputMethod = s.InputMethod,
         };
 
@@ -844,6 +929,14 @@ public class MainViewModel : ViewModelBase
     /// </summary>
     public void PlayProfile(string name, bool fromShortcut = false)
     {
+        if (IsStartPending)
+        {
+            if (fromShortcut)
+                CancelPendingStart();
+            else
+                StatusMessage = "Start already pending — wait for the countdown or cancel it with Stop.";
+            return;
+        }
         if (_engine.IsRunning)
         {
             if (fromShortcut)
@@ -878,7 +971,7 @@ public class MainViewModel : ViewModelBase
         }
 
         var plan = new SequencePlan(
-            profile.Rows.Select(ActionRow.DeepCopy).ToList(),
+            profile.Rows.Select(r => ActionRow.DeepCopy(r)).ToList(),
             Snapshot(profile.RunSettings),
             Snapshot(profile.Humanization));
         LaunchPlan(plan, $"profile '{name}', {DescribeMode(profile.RunSettings)}");
@@ -1141,6 +1234,7 @@ public class MainViewModel : ViewModelBase
             Rows.Add(new ActionRowViewModel(ActionRow.DeepCopy(row), this));
         ApplyRunSettings(profile.RunSettings);
         ApplyHumanization(profile.Humanization);
+        ApplyMovementDefaults(profile.Movement);
     }
 
     private Profile BuildEditorProfile(string name)
@@ -1150,6 +1244,12 @@ public class MainViewModel : ViewModelBase
             Rows = Rows.Select(r => ActionRow.DeepCopy(r.Row)).ToList(),
             RunSettings = Snapshot(_editor.RunSettings),
             Humanization = Snapshot(_editor.Humanization),
+            Movement = new MovementDefaults
+            {
+                SpeedMode = _editor.Movement.SpeedMode,
+                FixedSpeedPxPerSec = _editor.Movement.FixedSpeedPxPerSec,
+                RealTimeScale = _editor.Movement.RealTimeScale,
+            },
             // Re-saving over an existing profile must not silently drop its shortcut.
             Shortcut = ProfileList.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))?.Shortcut,
             SavedAtUtc = DateTimeOffset.UtcNow,
@@ -1328,7 +1428,9 @@ public class MainViewModel : ViewModelBase
         _editor.RunSettings.CycleCount = settings.CycleCount;
         _editor.RunSettings.DurationSeconds = settings.DurationSeconds;
         _editor.RunSettings.AbortOnManualMove = settings.AbortOnManualMove;
+        _editor.RunSettings.StartDelaySeconds = settings.StartDelaySeconds;
         _editor.RunSettings.InputMethod = settings.InputMethod;
+        OnPropertyChanged(nameof(StartDelayText));
         OnPropertyChanged(nameof(SelectedRunMode));
         OnPropertyChanged(nameof(CycleCountText));
         OnPropertyChanged(nameof(DurationSecondsText));
@@ -1434,12 +1536,34 @@ public class MainViewModel : ViewModelBase
         }
     }
 
+    private readonly HashSet<HotkeyId> _failedHotkeys = new();
+    private bool _warnedStopKeys;
+
     public void ReportHotkeyResults(IReadOnlyDictionary<HotkeyId, HotkeyResult> results)
     {
+        _failedHotkeys.Clear();
         foreach (var (id, result) in results)
         {
-            if (!result.Success && result.Error is not null)
-                ErrorReporter.Warn(_log, $"Shortcut inactive — {result.Error}");
+            if (result.Success || result.Error is null)
+                continue;
+            _failedHotkeys.Add(id);
+            ErrorReporter.Warn(_log, $"Shortcut inactive — {result.Error}");
+        }
+
+        // The status bar is easy to miss; a dead Stop/Kill key deserves a real warning (once).
+        if (!_warnedStopKeys && (_failedHotkeys.Contains(HotkeyId.Kill) || _failedHotkeys.Contains(HotkeyId.StopRun)))
+        {
+            _warnedStopKeys = true;
+            var details = results
+                .Where(r => !r.Value.Success && r.Key is HotkeyId.Kill or HotkeyId.StopRun)
+                .Select(r => r.Value.Error);
+            MessageBox.Show(
+                "The Stop and/or Kill shortcut could not be registered, so it will not work:" + Environment.NewLine
+                + Environment.NewLine + string.Join(Environment.NewLine, details) + Environment.NewLine
+                + Environment.NewLine + "Another program (or a Clicky window that is still running) is using the key. "
+                + "Pick a different key in the Shortcuts tab. Note: Windows reserves F12 for debuggers, "
+                + "so it often cannot be used.",
+                "Clicky — shortcut unavailable", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

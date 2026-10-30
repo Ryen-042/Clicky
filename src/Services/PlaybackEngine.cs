@@ -39,7 +39,7 @@ public sealed class PlaybackEngine : IDisposable
 
     public bool TryStart(SequencePlan plan)
     {
-        if (plan.Rows.Count == 0)
+        if (!plan.Rows.Any(r => r.Enabled))
             return false;
 
         var settingsCopy = Clone(plan.RunSettings);
@@ -136,6 +136,8 @@ public sealed class PlaybackEngine : IDisposable
             {
                 if (kill.IsCancellationRequested || _gracefulStopRequested)
                     return;
+                if (!row.Enabled)
+                    continue;
                 if (plan.RunSettings.Mode == RunMode.Duration
                     && Stopwatch.GetTimestamp() >= deadlineTicks)
                     return;
@@ -201,13 +203,13 @@ public sealed class PlaybackEngine : IDisposable
                 {
                     _log.Info($"Playback MoveRow -> SendDrag: {move.Points.Count} pts, button={startButton}, "
                         + $"mode={move.SpeedMode}, fixedSpeed={move.FixedSpeedPxPerSec}px/s.");
-                    _injector.SendDrag(startButton, move.Points, move.SpeedMode, move.FixedSpeedPxPerSec, kill);
+                    _injector.SendDrag(startButton, move.Points, move.SpeedMode, move.FixedSpeedPxPerSec, kill, move.RealTimeScale);
                 }
                 else
                 {
                     _log.Info($"Playback MoveRow -> SendPath: {move.Points.Count} pts, mode={move.SpeedMode}, "
                         + $"fixedSpeed={move.FixedSpeedPxPerSec}px/s.");
-                    _injector.SendPath(move.Points, move.SpeedMode, move.FixedSpeedPxPerSec, kill);
+                    _injector.SendPath(move.Points, move.SpeedMode, move.FixedSpeedPxPerSec, kill, move.RealTimeScale);
                 }
                 break;
         }
@@ -244,6 +246,7 @@ public sealed class PlaybackEngine : IDisposable
             CycleCount = s.CycleCount,
             DurationSeconds = s.DurationSeconds,
             AbortOnManualMove = s.AbortOnManualMove,
+            StartDelaySeconds = s.StartDelaySeconds,
             InputMethod = s.InputMethod,
         };
 

@@ -14,7 +14,7 @@
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <Button Content="Save" MinWidth="80" Margin="2" IsDefault="True" Click="OnOk"/>
+            <Button Content="OK" MinWidth="80" Margin="2" IsDefault="True" Click="OnOk"/>
             <Button Grid.Column="1" Content="Cancel" MinWidth="80" Margin="2" IsCancel="True"/>
         </Grid>
     </StackPanel>

@@ -13,9 +13,9 @@ public interface IInputInjector
     void Click(MouseButton button, int x, int y);
     void MoveTo(int x, int y);
     void SendPath(IReadOnlyList<PointSample> points, SpeedMode mode, double fixedSpeedPxPerSec,
-        CancellationToken kill);
+        CancellationToken kill, double realTimeScale = 1.0);
     void SendDrag(MouseButton button, IReadOnlyList<PointSample> points, SpeedMode mode,
-        double fixedSpeedPxPerSec, CancellationToken kill);
+        double fixedSpeedPxPerSec, CancellationToken kill, double realTimeScale = 1.0);
     void SendKeys(IReadOnlyList<System.Windows.Input.Key> keys, KeyMode mode, int holdMs, int gapMs,
         CancellationToken kill);
 
@@ -86,12 +86,12 @@ public sealed class InputInjector : IInputInjector
     }
 
     public void SendPath(IReadOnlyList<PointSample> points, SpeedMode mode, double fixedSpeedPxPerSec,
-        CancellationToken kill)
+        CancellationToken kill, double realTimeScale = 1.0)
     {
         if (points.Count == 0)
             return;
         if (mode == SpeedMode.RealTime)
-            SendPathRealTime(points, kill, MoveTo);
+            SendPathRealTime(points, kill, MoveTo, realTimeScale);
         else
             SendPathFixed(points, fixedSpeedPxPerSec, kill, MoveTo);
 
@@ -100,7 +100,7 @@ public sealed class InputInjector : IInputInjector
     }
 
     public void SendDrag(MouseButton button, IReadOnlyList<PointSample> points, SpeedMode mode,
-        double fixedSpeedPxPerSec, CancellationToken kill)
+        double fixedSpeedPxPerSec, CancellationToken kill, double realTimeScale = 1.0)
     {
         if (points.Count == 0)
         {
@@ -118,7 +118,7 @@ public sealed class InputInjector : IInputInjector
             // SetCursorPos teleports) so the target receives WM_MOUSEMOVE with the
             // button held — otherwise Paint registers only a press at the origin.
             if (mode == SpeedMode.RealTime)
-                SendPathRealTime(points, kill, DragMoveTo);
+                SendPathRealTime(points, kill, DragMoveTo, realTimeScale);
             else
                 SendPathFixed(points, fixedSpeedPxPerSec, kill, DragMoveTo);
 
@@ -287,8 +287,10 @@ public sealed class InputInjector : IInputInjector
     }
 
     private void SendPathRealTime(IReadOnlyList<PointSample> points, CancellationToken kill,
-        Action<int, int> moveTo)
+        Action<int, int> moveTo, double scale)
     {
+        if (scale <= 0)
+            scale = 1.0;
         moveTo(points[0].X, points[0].Y);
         long start = Stopwatch.GetTimestamp();
         int issued = 0;
@@ -296,7 +298,7 @@ public sealed class InputInjector : IInputInjector
         {
             // Absolute schedule from the recording's own offsets: no drift, and a late
             // step simply fires immediately so the path catches back up.
-            long target = start + points[i].TOffsetMs * Stopwatch.Frequency / 1000;
+            long target = start + (long)(points[i].TOffsetMs / scale * Stopwatch.Frequency / 1000);
             if (!WaitUntil(target, kill))
                 return;
             moveTo(points[i].X, points[i].Y);

@@ -152,6 +152,67 @@ public sealed class ActionRowViewModel : ViewModelBase
     public bool HasStartClick => _row is MoveRow { StartClickButton: not null };
 
     public bool IsFixedSpeedActive => _row is MoveRow { SpeedMode: SpeedMode.Fixed };
+    public bool IsRealTimeActive => _row is MoveRow { SpeedMode: SpeedMode.RealTime };
+
+    // ----------------------------------------------- selection / enable / group
+
+    private bool _isSelected;
+
+    /// <summary>Ticked in the "#" column; bulk actions apply to the ticked rows.</summary>
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set
+        {
+            if (SetProperty(ref _isSelected, value))
+                _main.OnRowSelectionChanged();
+        }
+    }
+
+    /// <summary>False = the row stays in the list but is skipped during playback.</summary>
+    public bool RowEnabled
+    {
+        get => _row.Enabled;
+        set
+        {
+            if (_row.Enabled == value)
+                return;
+            _row.Enabled = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string? Group
+    {
+        get => _row.Group;
+        set
+        {
+            _row.Group = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasGroup));
+        }
+    }
+
+    public bool HasGroup => !string.IsNullOrEmpty(_row.Group);
+
+    /// <summary>RealTime speed multiplier ("×1.5" = 50% faster than recorded).</summary>
+    public string ScaleText
+    {
+        get => _row is MoveRow m ? m.RealTimeScale.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) : string.Empty;
+        set
+        {
+            if (_row is MoveRow m)
+            {
+                if (double.TryParse(value, System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out double parsed)
+                    && parsed >= MoveRow.MinRealTimeScale && parsed <= MoveRow.MaxRealTimeScale)
+                    m.RealTimeScale = parsed;
+                else
+                    ReportProblem($"Speed multiplier must be between {MoveRow.MinRealTimeScale} and {MoveRow.MaxRealTimeScale}.");
+            }
+            OnPropertyChanged();
+        }
+    }
 
     public SpeedMode SpeedMode
     {
@@ -164,6 +225,7 @@ public sealed class ActionRowViewModel : ViewModelBase
                 _speedMode = value;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(IsFixedSpeedActive));
+                OnPropertyChanged(nameof(IsRealTimeActive));
             }
             else if (_row is not MoveRow)
             {
@@ -201,6 +263,9 @@ public sealed class ActionRowViewModel : ViewModelBase
         OnPropertyChanged(nameof(TextDelay));
         OnPropertyChanged(nameof(SpeedMode));
         OnPropertyChanged(nameof(FixedSpeedPxPerSec));
+        OnPropertyChanged(nameof(ScaleText));
+        OnPropertyChanged(nameof(IsFixedSpeedActive));
+        OnPropertyChanged(nameof(IsRealTimeActive));
         OnPropertyChanged(nameof(Button));
         OnPropertyChanged(nameof(HasEndClick));
         OnPropertyChanged(nameof(HasStartClick));
