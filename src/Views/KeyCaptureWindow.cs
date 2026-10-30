@@ -22,7 +22,9 @@ public sealed class KeyCaptureWindow : Window
         MinHeight = 56,
     };
     private readonly RadioButton _sequence = new() { Content = "One after another (sequence)", IsChecked = true, Margin = new Thickness(0, 0, 0, 2) };
-    private readonly RadioButton _chord = new() { Content = "All together (chord, e.g. Ctrl+C)" };
+    private readonly RadioButton _chord = new() { Content = "All together (chord, e.g. Ctrl+C)", Margin = new Thickness(0, 0, 0, 2) };
+    private readonly RadioButton _down = new() { Content = "Press and keep held (key down) until a Release row", Margin = new Thickness(0, 0, 0, 2) };
+    private readonly RadioButton _up = new() { Content = "Release keys held earlier (key up)" };
     private readonly TextBox _hold = new() { Text = KeyRow.DefaultHoldMs.ToString(), Width = 70, Height = 24, VerticalContentAlignment = VerticalAlignment.Center };
     private readonly TextBox _gap = new() { Text = KeyRow.DefaultGapMs.ToString(), Width = 70, Height = 24, VerticalContentAlignment = VerticalAlignment.Center };
     private readonly TextBlock _error = new() { TextWrapping = TextWrapping.Wrap };
@@ -51,6 +53,8 @@ public sealed class KeyCaptureWindow : Window
         _add.Click += (_, _) => Commit();
         _sequence.Checked += (_, _) => OnModeClicked();
         _chord.Checked += (_, _) => OnModeClicked();
+        _down.Checked += (_, _) => OnModeClicked();
+        _up.Checked += (_, _) => OnModeClicked();
 
         var timing = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
         timing.Children.Add(new TextBlock { Text = "Hold (ms)", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
@@ -85,10 +89,12 @@ public sealed class KeyCaptureWindow : Window
         panel.Children.Add(new TextBlock { Text = "How to press them", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 4) });
         panel.Children.Add(_sequence);
         panel.Children.Add(_chord);
+        panel.Children.Add(_down);
+        panel.Children.Add(_up);
         panel.Children.Add(timing);
         var hint = new TextBlock
         {
-            Text = "Hold = how long each key stays down before it is released. Gap = pause after releasing, before the next key (sequence only).",
+            Text = "Hold = how long each key stays down before it is released. Gap = pause after releasing, before the next key (sequence only). Held keys stay down across the rows that follow (e.g. Ctrl held while clicking) and are always released when the run ends or is stopped.",
             TextWrapping = TextWrapping.Wrap,
             FontSize = 11,
             Margin = new Thickness(0, 4, 0, 0),
@@ -157,14 +163,21 @@ public sealed class KeyCaptureWindow : Window
 
     private void Refresh()
     {
-        bool chord = _chord.IsChecked == true;
+        var mode = SelectedMode();
         _captured.Text = _keys.Count == 0
             ? "Waiting for keys…"
-            : string.Join(chord ? " + " : "  →  ", _keys.Select(KeyNames.Display));
-        _gap.IsEnabled = !chord;
+            : KeyNames.Summarize(_keys, mode).Replace(" → ", "  →  ");
+        _gap.IsEnabled = mode == KeyMode.Sequence;
+        _hold.IsEnabled = mode is KeyMode.Sequence or KeyMode.Chord;
         _add.IsEnabled = _keys.Count > 0;
         _error.Text = string.Empty;
     }
+
+    private KeyMode SelectedMode()
+        => _chord.IsChecked == true ? KeyMode.Chord
+            : _down.IsChecked == true ? KeyMode.Down
+            : _up.IsChecked == true ? KeyMode.Up
+            : KeyMode.Sequence;
 
     private void Commit()
     {
@@ -179,7 +192,7 @@ public sealed class KeyCaptureWindow : Window
             return;
         }
         _result = new KeySequenceSpec(
-            _keys.ToList(), _chord.IsChecked == true ? KeyMode.Chord : KeyMode.Sequence, hold, gap);
+            _keys.ToList(), SelectedMode(), hold, gap);
         DialogResult = true;
     }
 }

@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using Clicky.Models;
+using Clicky.Services;
 using MouseButton = Clicky.Models.MouseButton;
 
 namespace Clicky.Views;
@@ -226,9 +227,10 @@ public sealed class PositionsOverlayWindow : OverlayWindowBase
 
     private void AddLegend()
     {
+        string hideKey = AppSettings.Shortcut(HotkeyId.ShowPositions);
         string text = _rows.Count == 0
-            ? "Positions overlay — no actions in the sequence yet  ·  F11 to hide"
-            : $"Positions overlay — {_rows.Count} action(s), numbered in run order  ·  F11 to hide";
+            ? $"Positions overlay — no actions in the sequence yet  ·  {hideKey} to hide"
+            : $"Positions overlay — {_rows.Count} action(s), numbered in run order  ·  {hideKey} to hide";
         var legend = new Border
         {
             Background = new SolidColorBrush(Color.FromArgb(215, 30, 30, 30)),

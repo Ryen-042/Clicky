@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Shapes;
+using Clicky.Services;
 
 namespace Clicky.Views;
 
@@ -78,7 +79,7 @@ public sealed class RecordingIndicatorWindow : OverlayWindowBase
     }
 
     public void SetMode(bool movementOn)
-        => _modeText.Text = (movementOn ? "clicks + movement" : "clicks only") + "  ·  F7 to stop";
+        => _modeText.Text = (movementOn ? "clicks + movement" : "clicks only") + $"  ·  {AppSettings.Shortcut(HotkeyId.RecordToggle)} to stop";
 
     private static Brush Freeze(SolidColorBrush brush)
     {

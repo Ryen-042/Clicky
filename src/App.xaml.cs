@@ -24,6 +24,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        AppSettings.Load();
         ThemeService.Initialize();
 
         DispatcherUnhandledException += OnDispatcherUnhandledException;
@@ -68,8 +69,9 @@ public partial class App : Application
             finally { SetHotkeysSuspended(false); }
         };
         ViewModel.ProfileBindingsChanged += RegisterProfileBindings;
+        ViewModel.AppShortcutsChanged += ReapplyAppShortcuts;
 
-        var results = Hotkeys.RegisterAll(HotkeyMap.Defaults);
+        var results = Hotkeys.RegisterAll(AppSettings.BuildBindings());
         ViewModel.ReportHotkeyResults(results);
 
         Hotkeys.Pressed += OnHotkeyPressed;
@@ -93,9 +95,20 @@ public partial class App : Application
         }
         else if (_hotkeySuspendCount > 0 && --_hotkeySuspendCount == 0)
         {
-            ViewModel.ReportHotkeyResults(Hotkeys.RegisterAll(HotkeyMap.Defaults));
+            ViewModel.ReportHotkeyResults(Hotkeys.RegisterAll(AppSettings.BuildBindings()));
             RegisterProfileBindings();
         }
+    }
+
+    /// <summary>Re-registers every global shortcut after one was reassigned in the Shortcuts tab.</summary>
+    private void ReapplyAppShortcuts()
+    {
+        // While suspended (the shortcut box has focus) the resume path registers the new keys.
+        if (_hotkeySuspendCount > 0)
+            return;
+        Hotkeys.UnregisterAll();
+        ViewModel.ReportHotkeyResults(Hotkeys.RegisterAll(AppSettings.BuildBindings()));
+        RegisterProfileBindings();
     }
 
     private void RegisterProfileBindings()

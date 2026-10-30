@@ -18,6 +18,9 @@ public interface IInputInjector
         double fixedSpeedPxPerSec, CancellationToken kill);
     void SendKeys(IReadOnlyList<System.Windows.Input.Key> keys, KeyMode mode, int holdMs, int gapMs,
         CancellationToken kill);
+
+    /// <summary>Releases every key left held by <see cref="KeyMode.Down"/> rows.</summary>
+    void ReleaseHeldKeys();
 }
 
 public sealed class InputInjector : IInputInjector
@@ -135,6 +138,28 @@ public sealed class InputInjector : IInputInjector
     {
         if (keys.Count == 0)
             return;
+        if (mode == KeyMode.Down)
+        {
+            foreach (var key in keys)
+            {
+                int vk = KeyNames.ToVirtualKey(key);
+                SendKey(vk, down: true);
+                lock (_held) _held.Add(vk);
+            }
+            _log.Info($"SendKeys Down: {string.Join(' ', keys.Select(KeyNames.Display))}.");
+            return;
+        }
+        if (mode == KeyMode.Up)
+        {
+            for (int i = keys.Count - 1; i >= 0; i--)
+            {
+                int vk = KeyNames.ToVirtualKey(keys[i]);
+                SendKey(vk, down: false);
+                lock (_held) _held.Remove(vk);
+            }
+            _log.Info($"SendKeys Up: {string.Join(' ', keys.Select(KeyNames.Display))}.");
+            return;
+        }
         var down = new List<int>();
         try
         {
@@ -170,6 +195,23 @@ public sealed class InputInjector : IInputInjector
                 SendKey(down[i], down: false);
         }
         _log.Info($"SendKeys {mode}: {keys.Count} key(s), hold={holdMs}ms, gap={gapMs}ms.");
+    }
+
+    // Keys pressed by Down rows; released by Up rows or, at the latest, when the run ends.
+    private readonly List<int> _held = new();
+
+    public void ReleaseHeldKeys()
+    {
+        int[] pending;
+        lock (_held)
+        {
+            pending = _held.ToArray();
+            _held.Clear();
+        }
+        for (int i = pending.Length - 1; i >= 0; i--)
+            SendKey(pending[i], down: false);
+        if (pending.Length > 0)
+            _log.Info($"Released {pending.Length} key(s) still held at the end of the run.");
     }
 
     private static bool WaitMs(int milliseconds, CancellationToken kill)

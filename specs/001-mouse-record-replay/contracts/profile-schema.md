@@ -149,7 +149,7 @@ New row type `Key`:
   "delayMs": 0,                  // delay before the row starts
   "origin": "Manual",
   "keys": ["LCtrl", "C"],        // key names (WPF Key names / the friendly names the app shows)
-  "mode": "Chord",               // "Sequence" = press each key in turn, "Chord" = hold all together
+  "mode": "Chord",               // "Sequence" = press each key in turn, "Chord" = hold all together, "Down" = press and keep held, "Up" = release held keys (anything still held is released when the run ends)
   "holdMs": 50,                  // how long each key stays down (0..60000)
   "gapMs": 50                    // pause between presses, Sequence mode only (0..60000)
 }

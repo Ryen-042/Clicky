@@ -110,6 +110,8 @@ public sealed class PlaybackEngine : IDisposable
         }
         finally
         {
+            // A Down row without a matching Up must never leave a key stuck down.
+            try { _injector.ReleaseHeldKeys(); } catch (Exception ex) { _log.Error("Releasing held keys failed.", ex); }
             _abortOnManualMove = false;
             _killCts?.Dispose();
             _killCts = null;

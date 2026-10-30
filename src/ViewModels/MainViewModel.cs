@@ -60,6 +60,7 @@ public class MainViewModel : ViewModelBase
         _profiles = profiles;
         _elevation = elevation;
 
+        CreateShortcutEntries();
         Rows = new ObservableCollection<ActionRowViewModel>();
         ProfileList = new ObservableCollection<ProfileSummary>();
         Rows.CollectionChanged += (_, _) =>
@@ -243,7 +244,7 @@ public class MainViewModel : ViewModelBase
             return;
         _picking = true;
         RefreshCaptureUi();
-        StatusMessage = "Pick mode: click anywhere on screen to add a position (F6 or button cancels).";
+        StatusMessage = $"Pick mode: click anywhere on screen to add a position ({Shortcuts[nameof(HotkeyId.PickPosition)].Text} or button cancels).";
     }
 
     private void EndPickSession(bool cancelledByUser)
@@ -289,9 +290,11 @@ public class MainViewModel : ViewModelBase
         RefreshCaptureUi();
         _log.Info($"Recording started — MovementOn={MovementOn}, kind={kind}.");
         StatusMessage = MovementOn
-            ? "Recording movement and clicks (F7 or button stops)."
-            : "Recording clicks only (F7 or button stops).";
+            ? $"Recording movement and clicks ({RecordKey} or button stops)."
+            : $"Recording clicks only ({RecordKey} or button stops).";
     }
+
+    private string RecordKey => Shortcuts[nameof(HotkeyId.RecordToggle)].Text;
 
     public void ToggleMovement() => MovementOn = !MovementOn;
 
@@ -480,6 +483,87 @@ public class MainViewModel : ViewModelBase
     private int ApplyPauseTrim(int delayMs) => ApplyPauseTrim(delayMs, _trimPauses, _trimPauseMaxMs);
 
     // ------------------------------------------------------- appearance
+
+    public bool AlwaysOnTop
+    {
+        get => AppSettings.AlwaysOnTop;
+        set
+        {
+            AppSettings.AlwaysOnTop = value;
+            OnPropertyChanged();
+        }
+    }
+
+    // ------------------------------------------- built-in keyboard shortcuts
+
+    private static readonly (HotkeyId Id, string Label)[] ShortcutLabels =
+    {
+        (HotkeyId.PickPosition, "Pick position"),
+        (HotkeyId.RecordToggle, "Record"),
+        (HotkeyId.MovementToggle, "Movement"),
+        (HotkeyId.ShowPositions, "Positions"),
+        (HotkeyId.StartRun, "Start"),
+        (HotkeyId.StopRun, "Stop"),
+        (HotkeyId.Kill, "Kill"),
+    };
+
+    /// <summary>Shortcut entries keyed by <see cref="HotkeyId"/> name, for the toolbar labels.</summary>
+    public IReadOnlyDictionary<string, ShortcutEntry> Shortcuts { get; private set; } = null!;
+
+    /// <summary>The same entries in display order, for the Shortcuts tab.</summary>
+    public IReadOnlyList<ShortcutEntry> ShortcutList { get; private set; } = null!;
+
+    /// <summary>Raised after a built-in shortcut changed so the app can re-register the hotkeys.</summary>
+    public event Action? AppShortcutsChanged;
+
+    private void CreateShortcutEntries()
+    {
+        ShortcutList = ShortcutLabels.Select(s => new ShortcutEntry(s.Id, s.Label, e => AssignAppShortcut(e.Id, null))).ToList();
+        Shortcuts = ShortcutList.ToDictionary(e => e.Id.ToString());
+    }
+
+    /// <summary>Assigns a built-in shortcut; <c>null</c> restores its default.</summary>
+    public void AssignAppShortcut(HotkeyId id, string? text)
+    {
+        var entry = Shortcuts[id.ToString()];
+        string normalized = HotkeyMap.DefaultText(id);
+        if (text is not null)
+        {
+            if (!ShortcutParser.TryParse(text, out _, out _, out normalized, out string error))
+            {
+                StatusMessage = error;
+                return;
+            }
+            var clash = ShortcutList.FirstOrDefault(e => e.Id != id
+                && string.Equals(e.Text, normalized, StringComparison.OrdinalIgnoreCase));
+            if (clash is not null)
+            {
+                StatusMessage = $"'{normalized}' is already used by {clash.Label}.";
+                return;
+            }
+            var profileClash = ProfileList.FirstOrDefault(p => string.Equals(p.Shortcut, normalized, StringComparison.OrdinalIgnoreCase));
+            if (profileClash is not null)
+            {
+                StatusMessage = $"'{normalized}' is already used by profile '{profileClash.Name}'.";
+                return;
+            }
+        }
+        else
+        {
+            var clash = ShortcutList.FirstOrDefault(e => e.Id != id
+                && string.Equals(e.Text, normalized, StringComparison.OrdinalIgnoreCase));
+            if (clash is not null)
+            {
+                StatusMessage = $"The default '{normalized}' is currently used by {clash.Label}; change that one first.";
+                return;
+            }
+        }
+
+        AppSettings.SetShortcut(id, text is null ? null : normalized);
+        entry.Text = normalized;
+        StatusMessage = $"{entry.Label} shortcut set to {normalized}.";
+        AppShortcutsChanged?.Invoke();
+    }
 
     public bool DarkMode
     {
@@ -749,7 +833,7 @@ public class MainViewModel : ViewModelBase
             DelayMs = 0,
             Origin = RowOrigin.Manual,
         }, this));
-        StatusMessage = $"Added keys row ({string.Join(spec.Mode == KeyMode.Chord ? " + " : " → ", spec.Keys.Select(KeyNames.Display))}).";
+        StatusMessage = $"Added keys row ({KeyNames.Summarize(spec.Keys, spec.Mode)}).";
     }
 
     // ------------------------------------------------- direct profile playback
@@ -812,7 +896,7 @@ public class MainViewModel : ViewModelBase
             if (profile.Shortcut is null
                 || !ShortcutParser.TryParse(profile.Shortcut, out var mods, out uint vk, out string display, out _))
                 continue;
-            if (HotkeyMap.Defaults.Any(d => d.VirtualKey == vk && d.Mods == mods) || !seen.Add((mods, vk)))
+            if (AppSettings.BuildBindings().Any(d => d.VirtualKey == vk && d.Mods == mods) || !seen.Add((mods, vk)))
             {
                 _log.Warn($"Shortcut '{display}' of profile '{profile.Name}' conflicts with another shortcut and is inactive.");
                 continue;
@@ -880,7 +964,7 @@ public class MainViewModel : ViewModelBase
                 StatusMessage = error;
                 return;
             }
-            if (HotkeyMap.Defaults.Any(d => d.VirtualKey == vk && d.Mods == mods))
+            if (AppSettings.BuildBindings().Any(d => d.VirtualKey == vk && d.Mods == mods))
             {
                 StatusMessage = $"'{normalized}' is reserved for a built-in Clicky shortcut.";
                 return;
@@ -1422,7 +1506,7 @@ public class MainViewModel : ViewModelBase
             if (!SetProperty(ref _showPositions, value))
                 return;
             StatusMessage = value
-                ? "Positions overlay ON — rows are numbered in run order (F11 hides)."
+                ? $"Positions overlay ON — rows are numbered in run order ({Shortcuts[nameof(HotkeyId.ShowPositions)].Text} hides)."
                 : "Positions overlay OFF.";
         }
     }

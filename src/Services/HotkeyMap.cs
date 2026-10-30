@@ -36,11 +36,13 @@ public static class HotkeyMap
         new VKBinding(HotkeyId.PickPosition, "F6", 0x75, HotkeyModifiers.None),
         new VKBinding(HotkeyId.RecordToggle, "F7", 0x76, HotkeyModifiers.None),
         new VKBinding(HotkeyId.MovementToggle, "F8", 0x77, HotkeyModifiers.None),
-        new VKBinding(HotkeyId.StartRun, "F9", 0x78, HotkeyModifiers.None),
-        new VKBinding(HotkeyId.StopRun, "F10", 0x79, HotkeyModifiers.None),
+        new VKBinding(HotkeyId.ShowPositions, "F9", 0x78, HotkeyModifiers.None),
+        new VKBinding(HotkeyId.StartRun, "F10", 0x79, HotkeyModifiers.None),
+        new VKBinding(HotkeyId.StopRun, "F11", 0x7A, HotkeyModifiers.None),
         new VKBinding(HotkeyId.Kill, "F12", 0x7B, HotkeyModifiers.None),
-        new VKBinding(HotkeyId.ShowPositions, "F11", 0x7A, HotkeyModifiers.None),
     };
+
+    public static string DefaultText(HotkeyId id) => Defaults.First(d => d.Id == id).KeyName;
 
     public static bool TryParse(string? name, out uint virtualKey)
     {

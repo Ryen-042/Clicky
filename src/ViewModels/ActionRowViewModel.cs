@@ -53,10 +53,11 @@ public sealed class ActionRowViewModel : ViewModelBase
     public bool HasPosition => _row is not KeyRow;
 
     public string KeySummary => _row is KeyRow k
-        ? string.Join(k.Mode == KeyMode.Chord ? " + " : " → ", k.Keys.Select(KeyNames.Display))
+        ? KeyNames.Summarize(k.Keys, k.Mode)
         : string.Empty;
 
     public bool IsGapActive => _row is KeyRow { Mode: KeyMode.Sequence };
+    public bool IsHoldActive => _row is KeyRow { Mode: KeyMode.Sequence or KeyMode.Chord };
 
     public KeyMode KeyMode
     {
@@ -69,6 +70,7 @@ public sealed class ActionRowViewModel : ViewModelBase
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(KeySummary));
                 OnPropertyChanged(nameof(IsGapActive));
+                OnPropertyChanged(nameof(IsHoldActive));
             }
         }
     }
@@ -100,7 +102,7 @@ public sealed class ActionRowViewModel : ViewModelBase
         OnPropertyChanged(isHold ? nameof(HoldText) : nameof(GapText));
     }
 
-    public static KeyMode[] KeyModeValues { get; } = [KeyMode.Sequence, KeyMode.Chord];
+    public static KeyMode[] KeyModeValues { get; } = [KeyMode.Sequence, KeyMode.Chord, KeyMode.Down, KeyMode.Up];
 
     public string TypeLabel => _row.Type switch
     {

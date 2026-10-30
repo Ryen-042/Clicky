@@ -1,4 +1,5 @@
 using System.Windows.Input;
+using Clicky.Models;
 
 namespace Clicky.Services;
 
@@ -44,6 +45,18 @@ public static class KeyNames
     public static bool IsModifier(Key key)
         => key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt
             or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin;
+
+    /// <summary>Row/status text for a key list, e.g. "LCtrl + C", "A → B", "↓ LShift", "↑ LShift".</summary>
+    public static string Summarize(IEnumerable<Key> keys, KeyMode mode)
+    {
+        string names = string.Join(mode == KeyMode.Sequence ? " → " : " + ", keys.Select(Display));
+        return mode switch
+        {
+            KeyMode.Down => "↓ " + names,
+            KeyMode.Up => "↑ " + names,
+            _ => names,
+        };
+    }
 
     public static int ToVirtualKey(Key key) => KeyInterop.VirtualKeyFromKey(key);
 

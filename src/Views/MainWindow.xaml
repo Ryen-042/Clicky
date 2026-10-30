@@ -7,11 +7,12 @@
         xmlns:infra="clr-namespace:Clicky.Infrastructure"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
-        Title="Clicky" Height="600" Width="900" MinHeight="420" MinWidth="700"
-        Topmost="True"
+        Title="Clicky" Height="640" Width="1020" MinHeight="420" MinWidth="960"
+        Topmost="{Binding AlwaysOnTop}"
         WindowStartupLocation="CenterScreen">
     <Window.Resources>
         <infra:BoolToVisibilityConverter x:Key="BoolToVis"/>
+        <infra:FormatConverter x:Key="Fmt"/>
         <infra:BoolToVisibilityConverter x:Key="InverseBoolToVis" Invert="True"/>
         <Style x:Key="ToolButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="MinWidth" Value="84"/>
@@ -24,6 +25,16 @@
             </Style.Triggers>
         </Style>
         <!-- The stock GroupBox template hard-codes a white border, so draw our own. -->
+        <Style x:Key="RowIconButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Width" Value="26"/>
+            <Setter Property="Height" Value="24"/>
+            <Setter Property="Margin" Value="0,0,2,0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontFamily" Value="Segoe UI Symbol"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
         <Style x:Key="PanelGroup" TargetType="GroupBox">
             <Setter Property="Margin" Value="4"/>
             <Setter Property="Padding" Value="4"/>
@@ -53,30 +64,31 @@
             <StackPanel>
                 <WrapPanel>
                     <Button x:Name="PickButton"
-                            Content="Pick (F6)" Command="{Binding PickPositionCommand}"
+                            Command="{Binding PickPositionCommand}"
                             ToolTip="Pick a position: next click anywhere becomes a row (click is swallowed).">
                         <Button.Style>
                             <Style TargetType="Button" BasedOn="{StaticResource ToolButton}">
-                                <Setter Property="Content" Value="Pick (F6)"/>
+                                <Setter Property="Content" Value="{Binding Shortcuts[PickPosition].Text, Converter={StaticResource Fmt}, ConverterParameter='Pick ({0})'}"/>
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding IsPicking}" Value="True">
                                         <Setter Property="Background" Value="#FFE082"/>
                                         <Setter Property="Foreground" Value="Black"/>
                                         <Setter Property="FontWeight" Value="Bold"/>
-                                        <Setter Property="Content" Value="Cancel Pick (F6)"/>
+                                        <Setter Property="Content" Value="{Binding Shortcuts[PickPosition].Text, Converter={StaticResource Fmt}, ConverterParameter='Cancel Pick ({0})'}"/>
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
                         </Button.Style>
                     </Button>
-                    <Button x:Name="RecordButton" Content="Record (F7)" Command="{Binding RecordToggleCommand}">
+                    <Button x:Name="RecordButton" Command="{Binding RecordToggleCommand}">
                         <Button.Style>
                             <Style TargetType="Button" BasedOn="{StaticResource ToolButton}">
+                                <Setter Property="Content" Value="{Binding Shortcuts[RecordToggle].Text, Converter={StaticResource Fmt}, ConverterParameter='Record ({0})'}"/>
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding IsRecording}" Value="True">
                                         <Setter Property="Background" Value="#EF5350"/>
                                         <Setter Property="Foreground" Value="White"/>
-                                        <Setter Property="Content" Value="Stop Rec (F7)"/>
+                                        <Setter Property="Content" Value="{Binding Shortcuts[RecordToggle].Text, Converter={StaticResource Fmt}, ConverterParameter='Stop Rec ({0})'}"/>
                                         <Setter Property="FontWeight" Value="Bold"/>
                                     </DataTrigger>
                                 </Style.Triggers>
@@ -111,7 +123,7 @@
                                 </ControlTemplate.Triggers>
                             </ControlTemplate>
                         </ToggleButton.Template>
-                        <TextBlock Text="Movement (F8)"/>
+                        <TextBlock Text="{Binding Shortcuts[MovementToggle].Text, StringFormat='Movement ({0})'}"/>
                     </ToggleButton>
                     <ToggleButton x:Name="ShowPositionsToggle" MinWidth="110" Margin="2" Padding="8,4"
                                   IsChecked="{Binding ShowPositions}"
@@ -141,7 +153,7 @@
                                 </ControlTemplate.Triggers>
                             </ControlTemplate>
                         </ToggleButton.Template>
-                        <TextBlock Text="Positions (F11)"/>
+                        <TextBlock Text="{Binding Shortcuts[ShowPositions].Text, StringFormat='Positions ({0})'}"/>
                     </ToggleButton>
 
                     <Button x:Name="AddKeysButton" Style="{StaticResource ToolButton}"
@@ -151,10 +163,10 @@
                     <Separator Margin="6,4" Width="2"/>
 
                     <Button x:Name="StartButton" Style="{StaticResource ToolButton}"
-                            Content="Start (F9)" FontWeight="Bold" Command="{Binding StartRunCommand}"/>
+                            Content="{Binding Shortcuts[StartRun].Text, Converter={StaticResource Fmt}, ConverterParameter='Start ({0})'}" FontWeight="Bold" Command="{Binding StartRunCommand}"/>
                     <Button x:Name="StopButton" Style="{StaticResource ToolButton}"
-                            Content="Stop (F10)" Command="{Binding StopRunCommand}"/>
-                    <Button x:Name="KillButton" Content="Kill (F12)" Command="{Binding KillRunCommand}">
+                            Content="{Binding Shortcuts[StopRun].Text, Converter={StaticResource Fmt}, ConverterParameter='Stop ({0})'}" Command="{Binding StopRunCommand}"/>
+                    <Button x:Name="KillButton" Content="{Binding Shortcuts[Kill].Text, Converter={StaticResource Fmt}, ConverterParameter='Kill ({0})'}" Command="{Binding KillRunCommand}">
                         <Button.Style>
                             <Style TargetType="Button" BasedOn="{StaticResource ToolButton}">
                                 <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}"/>
@@ -219,10 +231,13 @@
                         <TextBlock Grid.Column="3" Text="X" FontWeight="SemiBold"/>
                         <TextBlock Grid.Column="4" Text="Y" FontWeight="SemiBold"/>
                         <TextBlock Grid.Column="5" Text="Delay ms" FontWeight="SemiBold"/>
-                        <TextBlock Grid.Column="6" Text="Button" FontWeight="SemiBold"/>
+                        <TextBlock Grid.Column="6" Text="Button / Mode" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                         <TextBlock Grid.Column="7" Text="Speed" FontWeight="SemiBold"/>
                     </Grid>
                 </Border>
+                <TextBlock DockPanel.Dock="Bottom" Text="Empty sequence — use Pick or Record to add rows."
+                           Foreground="{DynamicResource TextFillColorTertiaryBrush}" FontStyle="Italic" Margin="2,4,0,0"
+                           Visibility="{Binding HasRows, Converter={StaticResource InverseBoolToVis}}"/>
                 <ItemsControl ItemsSource="{Binding Rows}"
                               VirtualizingPanel.IsVirtualizing="True"
                               VirtualizingPanel.VirtualizationMode="Standard"
@@ -272,11 +287,11 @@
                                     </StackPanel>
 
                                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Button Content="▲" Width="24" Height="22" Margin="0,0,2,0"
+                                        <Button Content="▲" Style="{StaticResource RowIconButton}"
                                                 Command="{Binding MoveUpCommand}" ToolTip="Move row up"/>
-                                        <Button Content="▼" Width="24" Height="22" Margin="0,0,2,0"
+                                        <Button Content="▼" Style="{StaticResource RowIconButton}"
                                                 Command="{Binding MoveDownCommand}" ToolTip="Move row down"/>
-                                        <Button Content="✕" Width="24" Height="22"
+                                        <Button Content="✕" Style="{StaticResource RowIconButton}"
                                                 Command="{Binding DeleteCommand}" ToolTip="Delete row"/>
                                     </StackPanel>
 
@@ -297,12 +312,13 @@
                                               Visibility="Collapsed"
                                               ItemsSource="{x:Static vm:ActionRowViewModel.KeyModeValues}"
                                               SelectedItem="{Binding KeyMode}"
-                                              ToolTip="Sequence = press each key in turn; Chord = hold all together"/>
+                                              ToolTip="Sequence = press each key in turn; Chord = hold all together; Down = press and keep held; Up = release held keys"/>
                                     <StackPanel x:Name="KeyTimingEditors" Grid.Column="7" Orientation="Horizontal"
                                                 VerticalAlignment="Center" Visibility="Collapsed">
                                         <TextBlock Text="hold" Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
                                         <TextBox Width="46" Height="22" Margin="3,0,8,0" VerticalContentAlignment="Center"
                                                  Text="{Binding HoldText, UpdateSourceTrigger=LostFocus}"
+                                                 IsEnabled="{Binding IsHoldActive}"
                                                  ToolTip="How long each key stays down (ms)"/>
                                         <TextBlock Text="gap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
                                         <TextBox Width="46" Height="22" Margin="3,0,3,0" VerticalContentAlignment="Center"
@@ -367,15 +383,15 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <TextBlock DockPanel.Dock="Bottom" Text="Empty sequence — press Pick (F6) or Record (F7) to add rows."
-                           Foreground="{DynamicResource TextFillColorTertiaryBrush}" FontStyle="Italic" Margin="2,4,0,0"
-                           Visibility="{Binding HasRows, Converter={StaticResource InverseBoolToVis}}"/>            </DockPanel>
+            </DockPanel>
 
             <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                           Background="Transparent"/>
 
             <!-- settings panel -->
-            <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" Margin="0,6,6,6">
+            <TabControl Grid.Column="2" Margin="0,6,6,6">
+              <TabItem Header="Options">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel>
                     <GroupBox Header="Run mode" Style="{StaticResource PanelGroup}">
                         <StackPanel>
@@ -400,8 +416,12 @@
                     </GroupBox>
 
                     <GroupBox Header="Appearance" Style="{StaticResource PanelGroup}">
-                        <CheckBox Content="Dark mode" IsChecked="{Binding DarkMode}"
-                                  ToolTip="Switch between the dark and light theme. Dark is the default."/>
+                        <StackPanel>
+                            <CheckBox Content="Dark mode" IsChecked="{Binding DarkMode}"
+                                      ToolTip="Switch between the dark and light theme. Dark is the default."/>
+                            <CheckBox Content="Always on top" IsChecked="{Binding AlwaysOnTop}"
+                                      ToolTip="Keep the Clicky window above other windows."/>
+                        </StackPanel>
                     </GroupBox>
 
                     <GroupBox Header="Recording" Style="{StaticResource PanelGroup}">
@@ -491,7 +511,41 @@
                             Command="{Binding RestartAsAdminCommand}"
                             ToolTip="Relaunch Clicky elevated so input can reach administrator windows."/>
                 </StackPanel>
-            </ScrollViewer>
+                </ScrollViewer>
+              </TabItem>
+              <TabItem Header="Shortcuts">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="6">
+                        <TextBlock TextWrapping="Wrap" Margin="0,0,0,8"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   Text="Click a box and press the new key combination. Backspace restores the default. Function keys work alone; other keys need Ctrl, Alt, Shift or Win."/>
+                        <ItemsControl ItemsSource="{Binding ShortcutList}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="92"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Label}" VerticalAlignment="Center"/>
+                                        <TextBox Grid.Column="1" IsReadOnly="True" Height="24"
+                                                 VerticalContentAlignment="Center"
+                                                 Text="{Binding Text, Mode=OneWay}"
+                                                 PreviewKeyDown="HotkeyBox_PreviewKeyDown"
+                                                 GotKeyboardFocus="ShortcutBox_GotKeyboardFocus"
+                                                 LostKeyboardFocus="ShortcutBox_LostKeyboardFocus"/>
+                                        <Button Grid.Column="2" Content="Reset" Margin="4,0,0,0" Padding="8,0"
+                                                Command="{Binding ResetCommand}"
+                                                ToolTip="Restore the default shortcut"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+              </TabItem>
+            </TabControl>
         </Grid>
     </DockPanel>
 </Window>

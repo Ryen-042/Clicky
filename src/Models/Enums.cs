@@ -13,6 +13,10 @@ public enum KeyMode
     Sequence,
     /// <summary>Hold every key down together, then release them all (e.g. Ctrl+C).</summary>
     Chord,
+    /// <summary>Press the keys and leave them held down until a later <see cref="Up"/> row (or the end of the run).</summary>
+    Down,
+    /// <summary>Release keys held by an earlier <see cref="Down"/> row.</summary>
+    Up,
 }
 
 public enum InputInjectionMethod

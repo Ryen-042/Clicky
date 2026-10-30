@@ -14,10 +14,10 @@ public class HotkeyMapTests
         Assert.Contains(defaults, b => b.Id == HotkeyId.PickPosition && b.KeyName == "F6" && b.VirtualKey == 0x75);
         Assert.Contains(defaults, b => b.Id == HotkeyId.RecordToggle && b.KeyName == "F7" && b.VirtualKey == 0x76);
         Assert.Contains(defaults, b => b.Id == HotkeyId.MovementToggle && b.KeyName == "F8" && b.VirtualKey == 0x77);
-        Assert.Contains(defaults, b => b.Id == HotkeyId.StartRun && b.KeyName == "F9" && b.VirtualKey == 0x78);
-        Assert.Contains(defaults, b => b.Id == HotkeyId.StopRun && b.KeyName == "F10" && b.VirtualKey == 0x79);
+        Assert.Contains(defaults, b => b.Id == HotkeyId.StartRun && b.KeyName == "F10" && b.VirtualKey == 0x79);
+        Assert.Contains(defaults, b => b.Id == HotkeyId.StopRun && b.KeyName == "F11" && b.VirtualKey == 0x7A);
         Assert.Contains(defaults, b => b.Id == HotkeyId.Kill && b.KeyName == "F12" && b.VirtualKey == 0x7B);
-        Assert.Contains(defaults, b => b.Id == HotkeyId.ShowPositions && b.KeyName == "F11" && b.VirtualKey == 0x7A);
+        Assert.Contains(defaults, b => b.Id == HotkeyId.ShowPositions && b.KeyName == "F9" && b.VirtualKey == 0x78);
     }
 
     [Theory]

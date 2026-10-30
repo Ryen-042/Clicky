@@ -23,6 +23,8 @@ public class PlaybackFixesTests
         public int KeyCalls;
         public int LastHold;
         public int LastGap;
+        public void ReleaseHeldKeys() { }
+
         public void SendKeys(IReadOnlyList<System.Windows.Input.Key> keys, KeyMode mode, int holdMs, int gapMs, CancellationToken kill)
         {
             Interlocked.Increment(ref KeyCalls);

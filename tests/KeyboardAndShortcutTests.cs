@@ -191,3 +191,31 @@ public sealed class KeyRowProfileTests : IDisposable
         Assert.Equal(9, copy.GapMs);
     }
 }
+
+public class KeyHoldAndShortcutDefaultsTests
+{
+    [Theory]
+    [InlineData(KeyMode.Sequence, "A → B")]
+    [InlineData(KeyMode.Chord, "A + B")]
+    [InlineData(KeyMode.Down, "↓ A + B")]
+    [InlineData(KeyMode.Up, "↑ A + B")]
+    public void Summarize_MarksDownAndUpRows(KeyMode mode, string expected)
+        => Assert.Equal(expected, KeyNames.Summarize(new[] { Key.A, Key.B }, mode));
+
+    [Fact]
+    public void DefaultShortcuts_AreUniqueAndParseable()
+    {
+        var bindings = AppSettings.BuildBindings();
+        Assert.Equal(Enum.GetValues<HotkeyId>().Length, bindings.Count);
+        Assert.Equal(bindings.Count, bindings.Select(b => (b.Mods, b.VirtualKey)).Distinct().Count());
+        Assert.All(bindings, b => Assert.NotEqual(0u, b.VirtualKey));
+    }
+
+    [Fact]
+    public void DefaultShortcuts_PositionsStartStop_AreF9F10F11()
+    {
+        Assert.Equal("F9", HotkeyMap.DefaultText(HotkeyId.ShowPositions));
+        Assert.Equal("F10", HotkeyMap.DefaultText(HotkeyId.StartRun));
+        Assert.Equal("F11", HotkeyMap.DefaultText(HotkeyId.StopRun));
+    }
+}

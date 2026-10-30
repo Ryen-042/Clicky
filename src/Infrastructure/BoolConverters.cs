@@ -19,3 +19,14 @@ public sealed class BoolToVisibilityConverter : IValueConverter
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
         => value is Visibility.Visible;
 }
+
+/// <summary>Formats the bound value into the converter parameter, e.g. "Pick ({0})".</summary>
+/// <remarks>Button content ignores ContentStringFormat under the Fluent theme, so labels use this.</remarks>
+public sealed class FormatConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => string.Format(culture, (string?)parameter ?? "{0}", value);
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => throw new NotSupportedException();
+}
