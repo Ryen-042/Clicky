@@ -39,10 +39,25 @@ public sealed class ActionRowViewModel : ViewModelBase
     public int Number
     {
         get => _number;
-        set => SetProperty(ref _number, value);
+        set
+        {
+            if (SetProperty(ref _number, value))
+                OnPropertyChanged(nameof(NumberText));
+        }
     }
 
     private int _number;
+
+    /// <summary>The step number as editable text; entering another number moves the row there.</summary>
+    public string NumberText
+    {
+        get => _number.ToString();
+        set
+        {
+            _main.SetRowNumber(this, value);
+            OnPropertyChanged();   // snaps the box back to the real number if the input was rejected
+        }
+    }
     public Guid Id => _row.Id;
     public ActionType Type => _row.Type;
     public RowOrigin Origin => _row.Origin;
@@ -179,6 +194,7 @@ public sealed class ActionRowViewModel : ViewModelBase
                 return;
             _row.Enabled = value;
             OnPropertyChanged();
+            _main.OnGroupsChanged();
         }
     }
 
@@ -190,10 +206,41 @@ public sealed class ActionRowViewModel : ViewModelBase
             _row.Group = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(HasGroup));
+            _main.OnGroupsChanged();
         }
     }
 
     public bool HasGroup => !string.IsNullOrEmpty(_row.Group);
+
+    /// <summary>Color of the row's group (transparent when it has none).</summary>
+    public System.Windows.Media.Brush GroupBrush => _main.BrushForGroup(_row.Group);
+
+    internal void RefreshGroupVisuals() => OnPropertyChanged(nameof(GroupBrush));
+
+    private bool _isHighlighted;
+
+    /// <summary>Briefly true after "Go to" so the row is easy to spot.</summary>
+    public bool IsHighlighted
+    {
+        get => _isHighlighted;
+        private set => SetProperty(ref _isHighlighted, value);
+    }
+
+    internal async void Flash()
+    {
+        IsHighlighted = true;
+        await Task.Delay(1500);
+        IsHighlighted = false;
+    }
+
+    /// <summary>Short description for lists (Groups tab).</summary>
+    public string Summary => _row switch
+    {
+        ClickRow c => $"({c.X}, {c.Y}) {c.Button}",
+        MoveRow m => $"→ ({m.X}, {m.Y})",
+        KeyRow k => KeyNames.Summarize(k.Keys, k.Mode),
+        _ => string.Empty,
+    };
 
     /// <summary>RealTime speed multiplier ("×1.5" = 50% faster than recorded).</summary>
     public string ScaleText

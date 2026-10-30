@@ -7,7 +7,7 @@
         xmlns:infra="clr-namespace:Clicky.Infrastructure"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
-        Title="Clicky" Height="680" Width="1100" MinHeight="460" MinWidth="1040"
+        Title="Clicky" Height="700" Width="1200" MinHeight="460" MinWidth="1120"
         Topmost="{Binding AlwaysOnTop}"
         WindowStartupLocation="CenterScreen">
     <Window.Resources>
@@ -260,7 +260,7 @@
                             <Button Style="{StaticResource BarButton}" Content="Disable" Command="{Binding DisableSelectedCommand}"
                                     ToolTip="Keep the ticked rows but skip them during playback"/>
                             <Button Style="{StaticResource BarButton}" Content="Group…" Command="{Binding GroupSelectedCommand}"
-                                    ToolTip="Name the ticked rows as a group and gather them together"/>
+                                    ToolTip="Name the ticked rows as a group. Only rows that are next to each other can be grouped; the order never changes."/>
                             <Button Style="{StaticResource BarButton}" Content="Ungroup" Command="{Binding UngroupSelectedCommand}"/>
                             <Button Style="{StaticResource BarButton}" Content="Select group" Command="{Binding SelectGroupCommand}"
                                     ToolTip="Tick every row that shares a group with a ticked row"/>
@@ -270,6 +270,12 @@
                             <Button Style="{StaticResource BarButton}" Content="▼" FontFamily="Segoe UI Symbol"
                                     Command="{Binding MoveSelectedDownCommand}" ToolTip="Move the ticked rows down"/>
                             <Button Style="{StaticResource BarButton}" Content="Delete" Command="{Binding DeleteSelectedCommand}"/>
+                            <TextBlock Text="Move to step" VerticalAlignment="Center" Margin="10,0,4,0"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                            <TextBox Width="44" Height="24" VerticalContentAlignment="Center"
+                                     Text="{Binding BulkStepText, UpdateSourceTrigger=PropertyChanged}"/>
+                            <Button Style="{StaticResource BarButton}" Content="Go" Command="{Binding MoveSelectedToStepCommand}"
+                                    ToolTip="Move the ticked rows (next to each other) so the first one lands on this step number"/>
                             <TextBlock Text="Delay ms" VerticalAlignment="Center" Margin="10,0,4,0"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                             <TextBox Width="60" Height="24" VerticalContentAlignment="Center"
@@ -282,13 +288,13 @@
                 <Border DockPanel.Dock="Top" Background="{DynamicResource ControlFillColorDefaultBrush}" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="6,3">
                     <Grid>
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="58"/>
-                            <ColumnDefinition Width="66"/>
-                            <ColumnDefinition Width="96"/>
-                            <ColumnDefinition Width="60"/>
-                            <ColumnDefinition Width="60"/>
-                            <ColumnDefinition Width="64"/>
-                            <ColumnDefinition Width="88"/>
+                            <ColumnDefinition Width="68"/>
+                            <ColumnDefinition Width="72"/>
+                            <ColumnDefinition Width="104"/>
+                            <ColumnDefinition Width="72"/>
+                            <ColumnDefinition Width="72"/>
+                            <ColumnDefinition Width="82"/>
+                            <ColumnDefinition Width="112"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel Orientation="Horizontal">
@@ -301,14 +307,14 @@
                         <TextBlock Grid.Column="3" Text="X" FontWeight="SemiBold"/>
                         <TextBlock Grid.Column="4" Text="Y" FontWeight="SemiBold"/>
                         <TextBlock Grid.Column="5" Text="Delay ms" FontWeight="SemiBold"/>
-                        <TextBlock Grid.Column="6" Text="Button / Mode" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Grid.Column="6" Text="Button/Mode" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                         <TextBlock Grid.Column="7" Text="Speed" FontWeight="SemiBold"/>
                     </Grid>
                 </Border>
                 <TextBlock DockPanel.Dock="Bottom" Text="Empty sequence — use Pick or Record to add rows."
                            Foreground="{DynamicResource TextFillColorTertiaryBrush}" FontStyle="Italic" Margin="2,4,0,0"
                            Visibility="{Binding HasRows, Converter={StaticResource InverseBoolToVis}}"/>
-                <ItemsControl ItemsSource="{Binding Rows}"
+                <ItemsControl x:Name="RowsList" ItemsSource="{Binding Rows}"
                               VirtualizingPanel.IsVirtualizing="True"
                               VirtualizingPanel.VirtualizationMode="Standard"
                               ScrollViewer.CanContentScroll="True"
@@ -321,7 +327,7 @@
                     <ItemsControl.Template>
                         <ControlTemplate TargetType="ItemsControl">
                             <Border BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="1">
-                                <ScrollViewer Focusable="False" CanContentScroll="True"
+                                <ScrollViewer x:Name="RowScroll" Focusable="False" CanContentScroll="True"
                                               VerticalScrollBarVisibility="Auto">
                                     <ItemsPresenter/>
                                 </ScrollViewer>
@@ -330,24 +336,46 @@
                     </ItemsControl.Template>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Border x:Name="RowBorder" Padding="6,4" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
+                            <Border x:Name="RowBorder" Padding="6,4" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1"
+                                    Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}"
+                                    PreviewMouseRightButtonDown="Row_PreviewRightDown">
+                                <Border.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="Enable" Command="{Binding PlacementTarget.Tag.EnableSelectedCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                        <MenuItem Header="Disable" Command="{Binding PlacementTarget.Tag.DisableSelectedCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                        <Separator/>
+                                        <MenuItem Header="Group…" Command="{Binding PlacementTarget.Tag.GroupSelectedCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                        <MenuItem Header="Remove from group" Command="{Binding PlacementTarget.Tag.UngroupSelectedCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                        <MenuItem Header="Select whole group" Command="{Binding PlacementTarget.Tag.SelectGroupCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                        <Separator/>
+                                        <MenuItem Header="Duplicate" Command="{Binding PlacementTarget.Tag.DuplicateSelectedCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                        <MenuItem Header="Move up" Command="{Binding PlacementTarget.Tag.MoveSelectedUpCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                        <MenuItem Header="Move down" Command="{Binding PlacementTarget.Tag.MoveSelectedDownCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                        <Separator/>
+                                        <MenuItem Header="Delete" Command="{Binding PlacementTarget.Tag.DeleteSelectedCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                    </ContextMenu>
+                                </Border.ContextMenu>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="58"/>
-                                        <ColumnDefinition Width="66"/>
-                                        <ColumnDefinition Width="96"/>
-                                        <ColumnDefinition Width="60"/>
-                                        <ColumnDefinition Width="60"/>
-                                        <ColumnDefinition Width="64"/>
-                                        <ColumnDefinition Width="88"/>
+                                        <ColumnDefinition Width="68"/>
+                                        <ColumnDefinition Width="72"/>
+                                        <ColumnDefinition Width="104"/>
+                                        <ColumnDefinition Width="72"/>
+                                        <ColumnDefinition Width="72"/>
+                                        <ColumnDefinition Width="82"/>
+                                        <ColumnDefinition Width="112"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
+                                    <Border Grid.ColumnSpan="8" HorizontalAlignment="Left" Width="4" Margin="-6,-4,0,-4"
+                                            Background="{Binding GroupBrush}" IsHitTestVisible="False"/>
 
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <CheckBox MinWidth="0" Width="22" Padding="0" Margin="0,0,4,0" VerticalAlignment="Center"
                                                   IsChecked="{Binding IsSelected}" ToolTip="Tick to include this row in the bulk actions above"/>
-                                        <TextBlock Text="{Binding Number}" VerticalAlignment="Center"
-                                                   FontWeight="Bold" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                        <TextBox Width="34" Height="22" Padding="2,0" VerticalContentAlignment="Center" HorizontalContentAlignment="Center"
+                                                 FontWeight="Bold" Text="{Binding NumberText, UpdateSourceTrigger=LostFocus}"
+                                                 KeyDown="StepBox_KeyDown"
+                                                 ToolTip="Step number: type another number and press Enter to move this row there"/>
                                     </StackPanel>
 
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
@@ -357,7 +385,7 @@
                                         <TextBlock x:Name="EndClickBadge" Text="+ click at end" FontSize="10"
                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" Visibility="Collapsed"/>
                                         <TextBlock x:Name="GroupBadge" Text="{Binding Group, StringFormat='▸ {0}'}" FontSize="10"
-                                                   Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                                   Foreground="{Binding GroupBrush}" FontWeight="SemiBold"
                                                    TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
                                         <TextBlock x:Name="StartDragBadge" Text="drag (hold from start)" FontSize="10"
                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" Visibility="Collapsed"/>
@@ -372,10 +400,10 @@
                                                 Command="{Binding DeleteCommand}" ToolTip="Delete row"/>
                                     </StackPanel>
 
-                                    <TextBox x:Name="XBox" Grid.Column="3" Height="22" VerticalContentAlignment="Center"
+                                    <TextBox x:Name="XBox" Grid.Column="3" Height="22" Margin="0,0,8,0" VerticalContentAlignment="Center"
                                              Text="{Binding TextX, UpdateSourceTrigger=LostFocus}"
                                              ToolTip="X coordinate (virtual-desktop pixels)"/>
-                                    <TextBox x:Name="YBox" Grid.Column="4" Height="22" VerticalContentAlignment="Center"
+                                    <TextBox x:Name="YBox" Grid.Column="4" Height="22" Margin="0,0,8,0" VerticalContentAlignment="Center"
                                              Text="{Binding TextY, UpdateSourceTrigger=LostFocus}"
                                              ToolTip="Y coordinate (virtual-desktop pixels)"/>
 
@@ -385,7 +413,7 @@
                                                VerticalAlignment="Center" FontWeight="SemiBold"
                                                TextTrimming="CharacterEllipsis" Margin="0,0,6,0"
                                                ToolTip="{Binding KeySummary}"/>
-                                    <ComboBox x:Name="KeyModeCombo" Grid.Column="6" Height="22" VerticalAlignment="Center"
+                                    <ComboBox x:Name="KeyModeCombo" Grid.Column="6" Height="22" Margin="0,0,8,0" VerticalAlignment="Center"
                                               Visibility="Collapsed"
                                               ItemsSource="{x:Static vm:ActionRowViewModel.KeyModeValues}"
                                               SelectedItem="{Binding KeyMode}"
@@ -404,12 +432,12 @@
                                                  ToolTip="Pause between one key's release and the next press (ms, sequence only)"/>
                                         <TextBlock Text="ms" Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
                                     </StackPanel>
-                                    <TextBox Grid.Column="5" Height="22" VerticalContentAlignment="Center"
+                                    <TextBox Grid.Column="5" Height="22" Margin="0,0,8,0" VerticalContentAlignment="Center"
                                              Text="{Binding TextDelay, UpdateSourceTrigger=LostFocus}"
                                              ToolTip="Delay before this row executes (ms)"/>
 
                                     <!-- click-only editor -->
-                                    <ComboBox Grid.Column="6" Height="22" VerticalAlignment="Center"
+                                    <ComboBox Grid.Column="6" Height="22" VerticalAlignment="Center" Margin="0,0,8,0"
                                               x:Name="ButtonCombo"
                                               ItemsSource="{x:Static vm:ActionRowViewModel.ButtonValues}"
                                               SelectedItem="{Binding Button}"/>
@@ -473,6 +501,9 @@
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
                                     <Setter TargetName="RowBorder" Property="Background" Value="#33509CF5"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsHighlighted}" Value="True">
+                                    <Setter TargetName="RowBorder" Property="Background" Value="#66FFD54F"/>
                                 </DataTrigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>
@@ -644,6 +675,66 @@
                         </ItemsControl>
                     </StackPanel>
                 </ScrollViewer>
+              </TabItem>
+              <TabItem Header="Groups">
+                <DockPanel Margin="6">
+                    <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,6"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               Text="Groups and their entries. Double-click an entry to jump to it in the list; right-click for more actions."/>
+                    <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" FontStyle="Italic"
+                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                               Text="No groups yet. Tick rows that are next to each other and use Group…."
+                               Visibility="{Binding HasGroups, Converter={StaticResource InverseBoolToVis}}"/>
+                    <WrapPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                        <Button Style="{StaticResource BarButton}" Content="Go to" Command="{Binding SelectedGroupNode.GoToCommand}"
+                                ToolTip="Scroll the list to this entry (first entry for a group)"/>
+                        <Button Style="{StaticResource BarButton}" Content="Select" Command="{Binding SelectedGroupNode.SelectCommand}"
+                                ToolTip="Tick this entry, or every entry of the group"/>
+                        <Button Style="{StaticResource BarButton}" Content="Enable" Command="{Binding SelectedGroupNode.EnableCommand}"/>
+                        <Button Style="{StaticResource BarButton}" Content="Disable" Command="{Binding SelectedGroupNode.DisableCommand}"/>
+                        <Button Style="{StaticResource BarButton}" Content="Ungroup" Command="{Binding SelectedGroupNode.RemoveCommand}"/>
+                    </WrapPanel>
+                    <TreeView x:Name="GroupTreeView" ItemsSource="{Binding GroupTree}"
+                              SelectedItemChanged="GroupTree_SelectedItemChanged"
+                              MouseDoubleClick="GroupTree_MouseDoubleClick"
+                              PreviewMouseRightButtonDown="GroupTree_PreviewRightDown">
+                        <TreeView.ItemContainerStyle>
+                            <Style TargetType="TreeViewItem" BasedOn="{StaticResource {x:Type TreeViewItem}}">
+                                <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/>
+                            </Style>
+                        </TreeView.ItemContainerStyle>
+                        <TreeView.ItemTemplate>
+                            <HierarchicalDataTemplate ItemsSource="{Binding Items}">
+                                <StackPanel Orientation="Horizontal" Margin="0,2">
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsDisabled}" Value="True">
+                                                    <Setter Property="Opacity" Value="0.5"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Style>
+                                    <StackPanel.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Go to" Command="{Binding GoToCommand}"/>
+                                            <MenuItem Header="Select" Command="{Binding SelectCommand}"/>
+                                            <Separator/>
+                                            <MenuItem Header="Enable" Command="{Binding EnableCommand}"/>
+                                            <MenuItem Header="Disable" Command="{Binding DisableCommand}"/>
+                                            <Separator/>
+                                            <MenuItem Header="Rename group…" Command="{Binding RenameCommand}"/>
+                                            <MenuItem Header="Remove from group" Command="{Binding RemoveCommand}"/>
+                                            <MenuItem Header="Delete" Command="{Binding DeleteCommand}"/>
+                                        </ContextMenu>
+                                    </StackPanel.ContextMenu>
+                                    <Ellipse Width="10" Height="10" Fill="{Binding Brush}" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Header}" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </HierarchicalDataTemplate>
+                        </TreeView.ItemTemplate>
+                    </TreeView>
+                </DockPanel>
               </TabItem>
             </TabControl>
         </Grid>

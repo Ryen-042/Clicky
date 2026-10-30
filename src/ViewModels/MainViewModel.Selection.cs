@@ -12,8 +12,8 @@ namespace Clicky.ViewModels;
 /// </summary>
 public partial class MainViewModel
 {
-    /// <summary>Asks for one line of text (title, label); null when cancelled. Wired by the app.</summary>
-    public Func<string, string, string?>? TextPrompt { get; set; }
+    /// <summary>Asks for one line of text (title, label, initial value); null when cancelled. Wired by the app.</summary>
+    public Func<string, string, string, string?>? TextPrompt { get; set; }
 
     public ICommand EnableSelectedCommand { get; private set; } = null!;
     public ICommand DisableSelectedCommand { get; private set; } = null!;
@@ -26,21 +26,24 @@ public partial class MainViewModel
     public ICommand DeleteSelectedCommand { get; private set; } = null!;
     public ICommand SetDelaySelectedCommand { get; private set; } = null!;
     public ICommand ApplyMoveSpeedCommand { get; private set; } = null!;
+    public ICommand MoveSelectedToStepCommand { get; private set; } = null!;
 
     private void InitSelectionCommands()
     {
         Func<bool> any = () => HasSelection;
         EnableSelectedCommand = new RelayCommand(() => SetSelectedEnabled(true), any);
         DisableSelectedCommand = new RelayCommand(() => SetSelectedEnabled(false), any);
-        GroupSelectedCommand = new RelayCommand(GroupSelected, any);
+        Func<bool> adjacent = () => HasSelection && SelectionContiguous;
+        GroupSelectedCommand = new RelayCommand(GroupSelected, adjacent);
         UngroupSelectedCommand = new RelayCommand(UngroupSelected, any);
         SelectGroupCommand = new RelayCommand(SelectGroup, any);
         DuplicateSelectedCommand = new RelayCommand(DuplicateSelected, any);
-        MoveSelectedUpCommand = new RelayCommand(() => MoveSelected(-1), any);
-        MoveSelectedDownCommand = new RelayCommand(() => MoveSelected(1), any);
+        MoveSelectedUpCommand = new RelayCommand(() => MoveSelected(-1), adjacent);
+        MoveSelectedDownCommand = new RelayCommand(() => MoveSelected(1), adjacent);
         DeleteSelectedCommand = new RelayCommand(DeleteSelected, any);
         SetDelaySelectedCommand = new RelayCommand(SetDelaySelected, any);
         ApplyMoveSpeedCommand = new RelayCommand(ApplyMoveSpeed);
+        MoveSelectedToStepCommand = new RelayCommand(MoveSelectedToStep, adjacent);
     }
 
     // ------------------------------------------------------------- selection
@@ -67,6 +70,7 @@ public partial class MainViewModel
     {
         OnPropertyChanged(nameof(SelectedCount));
         OnPropertyChanged(nameof(HasSelection));
+        OnPropertyChanged(nameof(SelectionContiguous));
         OnPropertyChanged(nameof(SelectionText));
         OnPropertyChanged(nameof(ApplySpeedLabel));
         OnPropertyChanged(nameof(AllSelected));
@@ -87,59 +91,18 @@ public partial class MainViewModel
             : $"Disabled {selected.Count} row(s) — they stay in the list but are skipped during playback.";
     }
 
-    private void GroupSelected()
-    {
-        var selected = SelectedRows();
-        if (selected.Count == 0)
-            return;
-        string? name = TextPrompt?.Invoke("Group rows", "Group name:")?.Trim();
-        if (string.IsNullOrEmpty(name))
-            return;
-        if (name.Length > ActionRow.MaxGroupNameLength)
-            name = name[..ActionRow.MaxGroupNameLength];
-
-        // Keep a group contiguous: gather the selected rows next to the first one.
-        int first = Rows.IndexOf(selected[0]);
-        for (int i = 1; i < selected.Count; i++)
-        {
-            int from = Rows.IndexOf(selected[i]);
-            if (from != first + i)
-                Rows.Move(from, first + i);
-        }
-        foreach (var row in selected)
-            row.Group = name;
-        StatusMessage = $"Grouped {selected.Count} row(s) as '{name}'.";
-    }
-
-    private void UngroupSelected()
-    {
-        var selected = SelectedRows();
-        foreach (var row in selected)
-            row.Group = null;
-        StatusMessage = $"Removed {selected.Count} row(s) from their group.";
-    }
-
-    /// <summary>Extends the selection to every row that shares a group with a selected row.</summary>
-    private void SelectGroup()
-    {
-        var groups = SelectedRows().Select(r => r.Group).Where(g => !string.IsNullOrEmpty(g)).ToHashSet();
-        if (groups.Count == 0)
-        {
-            StatusMessage = "The selected rows are not in a group.";
-            return;
-        }
-        foreach (var row in Rows.Where(r => r.Group is not null && groups.Contains(r.Group)))
-            row.IsSelected = true;
-        StatusMessage = $"Selected {SelectedCount} row(s) in group '{string.Join("', '", groups)}'.";
-    }
-
     private void DuplicateSelected()
     {
         var selected = SelectedRows();
         int at = Rows.IndexOf(selected[^1]) + 1;
         var copies = new List<ActionRowViewModel>();
         foreach (var row in selected)
-            copies.Add(new ActionRowViewModel(ActionRow.DeepCopy(row.Row, newId: true), this));
+        {
+            var copy = ActionRow.DeepCopy(row.Row, newId: true);
+            if (!SelectionContiguous)
+                copy.Group = null; // copies placed after a scattered selection must not break a group
+            copies.Add(new ActionRowViewModel(copy, this));
+        }
         foreach (var copy in copies)
             Rows.Insert(at++, copy);
 
@@ -165,6 +128,54 @@ public partial class MainViewModel
                 if (Rows[i].IsSelected && !Rows[i + 1].IsSelected)
                     Rows.Move(i, i + 1);
         }
+    }
+
+    /// <summary>Moves one row to the given 1-based step number (clamped to the list).</summary>
+    public void SetRowNumber(ActionRowViewModel row, string text)
+    {
+        if (!int.TryParse(text, out int step))
+        {
+            StatusMessage = "Step number must be a whole number.";
+            return;
+        }
+        int target = Math.Clamp(step, 1, Rows.Count) - 1;
+        int from = Rows.IndexOf(row);
+        if (from < 0 || from == target)
+            return;
+        Rows.Move(from, target);
+        StatusMessage = $"Moved the row to step {target + 1}.";
+        GoToRow(row);
+    }
+
+    private string _bulkStepText = "1";
+
+    /// <summary>Step number that "Move to step" gives to the first ticked row.</summary>
+    public string BulkStepText
+    {
+        get => _bulkStepText;
+        set => SetProperty(ref _bulkStepText, value);
+    }
+
+    private void MoveSelectedToStep()
+    {
+        if (!int.TryParse(BulkStepText, out int step))
+        {
+            StatusMessage = "Step number must be a whole number.";
+            return;
+        }
+        var selected = SelectedRows();
+        int first = Rows.IndexOf(selected[0]);
+        int target = Math.Clamp(step - 1, 0, Rows.Count - selected.Count);
+        if (target == first)
+            return;
+        if (target < first)
+            for (int i = 0; i < selected.Count; i++)
+                Rows.Move(first + i, target + i);
+        else
+            for (int i = selected.Count - 1; i >= 0; i--)
+                Rows.Move(first + i, target + i);
+        StatusMessage = $"Moved {selected.Count} row(s) to start at step {target + 1}.";
+        GoToRow(selected[0]);
     }
 
     private void DeleteSelected()

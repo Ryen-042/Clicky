@@ -136,6 +136,7 @@ public partial class MainViewModel : ViewModelBase
             _renumberPending = false;
             for (int i = 0; i < Rows.Count; i++)
                 Rows[i].Number = i + 1;
+            RebuildGroups();
         });
     }
 

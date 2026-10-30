@@ -12,6 +12,54 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Loaded += (_, _) => ViewModel.ScrollToRowRequested += ScrollToRow;
+    }
+
+    // "Go to" from the Groups tab: bring the row into view (the list scrolls by whole items).
+    private void ScrollToRow(ActionRowViewModel row)
+    {
+        int index = ViewModel.Rows.IndexOf(row);
+        if (index < 0)
+            return;
+        RowsList.ApplyTemplate();
+        if (RowsList.Template.FindName("RowScroll", RowsList) is System.Windows.Controls.ScrollViewer scroll)
+            scroll.ScrollToVerticalOffset(Math.Max(0, index - 2));
+    }
+
+    // Right-click acts on the clicked row unless it is already ticked (then on the whole ticked set).
+    private void Row_PreviewRightDown(object sender, MouseButtonEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is ActionRowViewModel row && !row.IsSelected)
+            ViewModel.SelectOnly(row);
+    }
+
+    // LostFocus bindings only commit when focus leaves; make Enter commit too.
+    private void StepBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && sender is System.Windows.Controls.TextBox box)
+            box.GetBindingExpression(System.Windows.Controls.TextBox.TextProperty)?.UpdateSource();
+    }
+
+    private void GroupTree_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
+        => ViewModel.SelectedGroupNode = e.NewValue as GroupTreeNode;
+
+    private void GroupTree_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject source && ItemAt(source) is not null)
+            ViewModel.SelectedGroupNode?.GoToCommand.Execute(null);
+    }
+
+    private void GroupTree_PreviewRightDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject source && ItemAt(source) is { } item)
+            item.IsSelected = true;
+    }
+
+    private static System.Windows.Controls.TreeViewItem? ItemAt(DependencyObject source)
+    {
+        while (source is not null and not System.Windows.Controls.TreeViewItem)
+            source = System.Windows.Media.VisualTreeHelper.GetParent(source);
+        return source as System.Windows.Controls.TreeViewItem;
     }
 
     private static App CurrentApp => (App)Application.Current;

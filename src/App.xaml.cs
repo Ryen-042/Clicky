@@ -46,7 +46,7 @@ public partial class App : Application
 
         ViewModel = new MainViewModel(RunState, Log, Desktop, Engine, Capture, Profiles, Elevation);
         ViewModel.ProfileNamePrompt = title => Views.PromptWindow.Show(title, "Profile name:");
-        ViewModel.TextPrompt = (title, label) => Views.PromptWindow.Show(title, label);
+        ViewModel.TextPrompt = (title, label, initial) => Views.PromptWindow.Show(title, label, initial);
         ErrorReporter.Initialize(ViewModel.SetStatus);
         // Constitution II: injection failures must be surfaced, not logged-only. If a run
         // started with the native syscall method degrades to SendInput, say so in the UI.
